@@ -18,6 +18,8 @@
   <header class="top">
     <h1 id="title" data-t="appTitle">Flashduck</h1>
     <p id="mock-badge" class="badge" hidden data-t="mockBadge"></p>
+    <p id="ready-badge" class="badge badge-ready" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg><span data-t="alwaysReady"></span></p>
+    <button id="btn-fs" class="icon-btn" type="button" aria-pressed="false" aria-label="Plein écran" hidden><svg class="ico fs-max" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg><svg class="ico fs-min" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg></button>
     <button id="btn-settings" class="icon-btn" type="button" data-t-label="settings" aria-label="Réglages"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button>
   </header>
 
@@ -58,6 +60,8 @@
   </section>
 </div>
 
+<button id="resume" class="resume" type="button" hidden><svg class="ico resume-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg><span class="resume-title" data-t="resumeTitle"></span><span class="resume-hint" data-t="resumeHint"></span></button>
+
 <dialog id="settings" class="sheet" aria-labelledby="sheet-title">
   <div class="sheet-panel">
     <div class="sheet-head">
@@ -76,6 +80,14 @@
         </div>
         <p class="note" data-t="keyNote"></p>
       </form>
+      <div class="group">
+        <label class="switch">
+          <input id="always" type="checkbox" role="switch" aria-describedby="always-hint">
+          <span class="switch-track" aria-hidden="true"></span>
+          <span><span class="switch-title"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg><span data-t="alwaysReady"></span></span><small id="always-hint" data-t="alwaysReadyHint"></small></span>
+        </label>
+        <p id="always-note" class="note" role="status"></p>
+      </div>
       <div class="group">
         <label for="voice" class="lbl" data-t="voiceLabel"></label>
         <select id="voice"><option value="gemini" data-t="voiceGemini"></option><option value="device" data-t="voiceDevice"></option></select>

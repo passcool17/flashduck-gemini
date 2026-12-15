@@ -5,7 +5,7 @@ import { realTransport, mockTransport, GeminiError, cleanKey } from './gemini.js
 import { startRecorder, playAudio, speakDevice, audioCtx, MicError } from './audio.js';
 import { createDance } from './dance.js';
 
-export const VERSION = '1.1.3';
+export const VERSION = '1.2.0';
 const params = new URLSearchParams(location.search);
 const MOCK = params.get('mock') === '1';
 const K_KEY = 'flashduck.key', K_VOICE = 'flashduck.voice', K_KEEP = 'flashduck.keepHistory', K_HIST = 'flashduck.history', K_HF = 'flashduck.handsFree';
@@ -88,15 +88,18 @@ addEventListener('online', renderNet); addEventListener('offline', renderNet); r
 
 // ---------- wake lock ----------
 let wake = null, wakeTimer = 0;
+const wakeSupported = 'wakeLock' in navigator;
 async function keepAwake() {
   clearTimeout(wakeTimer);
-  if (wake || !('wakeLock' in navigator) || document.hidden) return;
-  try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch { wake = null; }
+  if (wake) return true;
+  if (!wakeSupported || document.hidden) return false;
+  try { const w = await navigator.wakeLock.request('screen'); wake = w; w.addEventListener('release', () => { if (wake === w) wake = null; }); return true; } catch { wake = null; return false; }
 }
 function scheduleWakeRelease() {
   clearTimeout(wakeTimer);
-  wakeTimer = setTimeout(() => { if (state === 'idle' && !handsFree() && !dance.on) { wake?.release(); wake = null; } }, 30000);
+  wakeTimer = setTimeout(() => { if (state === 'idle' && !handsFree() && !dance.on && !alwaysReady()) releaseWake(); }, 30000);
 }
+function releaseWake() { clearTimeout(wakeTimer); const w = wake; wake = null; w?.release().catch(() => {}); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state !== 'idle') keepAwake(); });
 
 // ---------- conversation ----------
@@ -106,6 +109,7 @@ const getKey = () => cleanKey(localStorage.getItem(K_KEY));
 const handsFree = () => $('handsfree').checked;
 
 async function startListening() {
+  if (document.hidden) return;   // the mic is never opened for a hidden page
   hideAlert();
   if (navigator.onLine === false) { showAlert('offline'); return; }
   if (!getKey() && !MOCK) { showAlert('noKey'); return; }
@@ -121,7 +125,7 @@ async function startListening() {
     rec = null; setState('idle');
     showAlert(e instanceof MicError ? e.kind : 'audio'); return;
   }
-  if (my !== run) { rec.cancel(); rec = null; return; }
+  if (my !== run || document.hidden) { rec.cancel(); rec = null; if (my === run) { run++; setState('idle'); } return; }
   setState('listening');
 }
 function cancelListening(notHeard) {
@@ -152,7 +156,7 @@ async function send() {
   await speak(reply, my);
   if (my !== run) return;
   setState('idle');
-  if (handsFree()) startListening();
+  if (handsFree() && !document.hidden) startListening();
 }
 async function speak(text, my) {
   const useDevice = localStorage.getItem(K_VOICE) === 'device';
@@ -291,6 +295,80 @@ $('history-clear').addEventListener('click', () => { localStorage.removeItem(K_H
 })();
 
 setState('idle');
+
+// ---------- full screen + « Toujours prêt » (1.2.0) ----------
+// Full screen needs a tap (user activation), so it is only ever asked from a click.
+// The mic rule does not change: it stops as soon as the page is hidden (see visibilitychange below).
+const fsSupported = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+const isFs = () => !!document.fullscreenElement;
+const fsBtn = $('btn-fs');
+fsBtn.hidden = !fsSupported;   // iPhone Safari has no Fullscreen API for pages: no button
+function renderFs() {
+  const on = isFs();
+  fsBtn.dataset.on = on ? '1' : '0';
+  fsBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  fsBtn.setAttribute('aria-label', on ? T.fullscreenOff : T.fullscreenOn);
+  if (on) hideResume();
+}
+async function enterFs() {
+  if (!fsSupported) return false;
+  if (isFs()) return true;
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); return true; } catch { return false; }
+}
+async function exitFs() { if (isFs()) { try { await document.exitFullscreen(); } catch { /* already out */ } } }
+fsBtn.addEventListener('click', () => { buzz(); if (isFs()) exitFs(); else enterFs(); });
+document.addEventListener('fullscreenchange', renderFs);
+renderFs();
+
+const alwaysReady = () => $('always').checked;
+let resumeListen = false;
+$('always').checked = false;   // always OFF at start: full screen and the screen lock need a tap
+function setAlwaysNote(t) { $('always-note').textContent = t; $('always-note').hidden = !t; }
+setAlwaysNote('');
+function showResume() { $('resume').hidden = false; }
+function hideResume() { $('resume').hidden = true; }
+async function lockScreen() {
+  if (!wakeSupported) { setAlwaysNote(T.wakeUnsupported); return false; }
+  const ok = await keepAwake();
+  setAlwaysNote(ok ? '' : T.wakeFailed);
+  return ok;
+}
+async function enterAlwaysReady() {
+  hideResume();
+  await enterFs();
+  await lockScreen();
+  $('ready-badge').hidden = !alwaysReady();
+}
+$('always').addEventListener('change', async () => {
+  buzz();
+  if (alwaysReady()) { await enterAlwaysReady(); return; }
+  $('ready-badge').hidden = true; hideResume(); setAlwaysNote(''); resumeListen = false;
+  if (state === 'idle' && !handsFree() && !dance.on) releaseWake();
+});
+$('resume').addEventListener('click', async () => {
+  buzz(); hideResume();
+  await enterAlwaysReady();
+  if (resumeListen && handsFree() && state === 'idle') startListening();
+  resumeListen = false;
+});
+addEventListener('pagehide', () => { if (state === 'listening') cancelListening(false); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('resume').hidden) hideResume(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    // never keep the mic when the page is hidden (screen off, other app, other tab)
+    if (state === 'listening') { resumeListen = handsFree(); cancelListening(false); }
+    return;
+  }
+  if (!alwaysReady()) { resumeListen = false; return; }
+  lockScreen().then((ok) => {
+    // full screen is lost when the page was hidden and can only come back from a tap
+    if ((fsSupported && !isFs()) || (wakeSupported && !ok) || resumeListen) showResume();
+  });
+});
+window.flashduck.ready = {
+  get wake() { return !!wake; }, get fs() { return isFs(); }, get fsSupported() { return fsSupported; },
+  get on() { return alwaysReady(); }, get resumeShown() { return !$('resume').hidden; },
+};
 
 // ---------- service worker: one reload when a new version takes over ----------
 if ('serviceWorker' in navigator && !params.has('nosw')) {

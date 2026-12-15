@@ -44,3 +44,8 @@ Go: Pascal Dec 14 2026 21:09 (app), 21:11 (character = XGO-Duck), 21:15 (fully s
 - Source: Pascal 09:06 (S20 showed « Erreur Gemini (code 503) ») via Chef de cabinet. Retry/backoff + gemini-3.5-flash-lite fallback + TTS device-voice fallback + kid message.
 - Speech-rejection loop (exit: speech-loud ≤ 8 beats/16 s, kicks kept; max 5 tries / 30 min). Try 1 low-mid ratio 1.5: speech 26. Try 2 ratio 3: speech 0, bass100 31, bass60-90 24, music 31. Stopped at try 2.
 
+## 1.2.0 (Dec 15, 2026, ~10:30 Toronto)
+- Source: Pascal 09:42 « mode qui fonctionne encore en arrière plan et mode plein ecran » via Chef de cabinet.
+- Exit criterion (written first): e2e section H green (fullscreen toggle, wake lock acquire/release/re-acquire mocked, OFF by default, mic stops on hidden) + all old tests green; max 5 tries / 30 min. Fix loop: try 1 failed (button squeezed below 48 px by the header badge -> flex: none), try 2 green.
+- Background: research only, see BACKGROUND.md.
+

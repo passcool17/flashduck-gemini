@@ -11,7 +11,7 @@ const argBase = process.argv.find((a) => /^https?:/.test(a));
 const LIVE = !!argBase;
 let server = null, BASE = argBase ? argBase.replace(/\/?$/, '/') : null;
 if (!LIVE) { server = await serve(38631); BASE = server.base; }
-const SHOTS2 = '/workspace/qa/flashduck-gemini/v1.1.3/' + (LIVE ? 'live-' : '');
+const SHOTS2 = '/workspace/qa/flashduck-gemini/v1.2.0/' + (LIVE ? 'live-' : '');
 const SHOTS = '/workspace/qa/flashduck-gemini/shots/' + (LIVE ? 'live-' : '');
 fs.mkdirSync('/workspace/qa/flashduck-gemini/shots', { recursive: true });
 const FAKE = 'TEST-ONLY-NOT-A-REAL-KEY-' + 'x'.repeat(14);
@@ -316,7 +316,7 @@ async function withGoogle(page, chat, tts) {
   if (kind === 'slow') {
     ok((await page.textContent('#alert-text')) === FR.errSlow, 'Gemini hangs -> "trop lent" after the 30 s timeout');
     ok(heads[0] === FAKE, 'pasted key with space/newline/zero-width char is cleaned before use');
-    await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.1.3/' + (LIVE ? 'live-' : '') + '412x915-error-slow.png' });
+    await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.2.0/' + (LIVE ? 'live-' : '') + '412x915-error-slow.png' });
   } else console.log('  slow test skipped: fake mic heard nothing (' + kind + ')');
   await ctx.close();
 }
@@ -329,7 +329,7 @@ async function withGoogle(page, chat, tts) {
   await page.waitForTimeout(1200);
   const eye = await page.evaluate(() => window.flashduck.face.debug());
   ok(eye.lidUp < 0.02 && eye.lidLo < 0.02, 'idle eye fully open (lids ' + eye.lidUp.toFixed(2) + '/' + eye.lidLo.toFixed(2) + ')');
-  await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.1.3/' + (LIVE ? 'live-' : '') + '412x915-no-key-eye-open.png' });
+  await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.2.0/' + (LIVE ? 'live-' : '') + '412x915-no-key-eye-open.png' });
   await page.click('#alert-settings');
   ok(await page.evaluate(() => document.getElementById('settings').open), 'no-key alert opens settings');
   await ctx.close();
@@ -555,6 +555,141 @@ for (const vp of [{ width: 412, height: 915 }, { width: 800, height: 1280 }]) {
   ok(B.noise002 <= 1, 'quiet room hiss 0.002 -> no dancing (' + B.noise002 + ')');
   ok(B.speech <= B.pulse120 * 0.5, 'loud speech -> clearly fewer beats than music (' + B.speech + ' vs ' + B.pulse120 + ')');
   ok(B.clicks3k <= 2, 'hard 3 kHz clicks -> no beats (' + B.clicks3k + ')');
+}
+
+// ---------- H. 1.2.0: full screen button + « Toujours prêt » (wake lock mocked, visibility simulated) ----------
+const READY_INIT = (opts) => {
+  window.__wl = { req: 0, rel: 0 };
+  if (opts && opts.wake === 'none') { delete Navigator.prototype.wakeLock; }
+  else {
+    const fake = { request: async () => {
+      if (document.hidden) throw new DOMException('hidden', 'NotAllowedError');
+      window.__wl.req++;
+      const s = new EventTarget(); s.type = 'screen'; s.released = false;
+      s.release = async () => { if (s.released) return; s.released = true; window.__wl.rel++; s.dispatchEvent(new Event('release')); };
+      window.__wl.cur = s; return s;
+    } };
+    Object.defineProperty(Navigator.prototype, 'wakeLock', { get: () => fake, configurable: true });
+  }
+  window.__hid = false;
+  Object.defineProperty(Document.prototype, 'hidden', { get: () => window.__hid, configurable: true });
+  Object.defineProperty(Document.prototype, 'visibilityState', { get: () => (window.__hid ? 'hidden' : 'visible'), configurable: true });
+  // what Chrome does when the page is hidden: the screen lock is released and full screen ends
+  window.__setHidden = async (h) => {
+    window.__hid = h;
+    if (h) { if (window.__wl.cur && !window.__wl.cur.released) window.__wl.cur.release(); if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); }
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  window.__tracks = [];
+  addEventListener('DOMContentLoaded', () => {
+    const md = navigator.mediaDevices; const orig = md.getUserMedia.bind(md);
+    md.getUserMedia = async (c) => { const s = await orig(c); window.__tracks.push(...s.getTracks()); return s; };
+  });
+};
+const SHOTS3 = '/workspace/qa/flashduck-gemini/v1.2.0/' + (LIVE ? 'live-' : '');
+fs.mkdirSync('/workspace/qa/flashduck-gemini/v1.2.0', { recursive: true });
+const R = (page) => page.evaluate(() => ({ ...['wake', 'fs', 'fsSupported', 'on', 'resumeShown'].reduce((o, k) => ((o[k] = window.flashduck.ready[k]), o), {}), req: window.__wl.req, rel: window.__wl.rel }));
+const liveTracks = (page) => page.evaluate(() => window.__tracks.filter((t) => t.readyState === 'live').length);
+async function openSheet(page) { await page.click('#btn-settings'); await page.waitForTimeout(450); }
+async function closeSheet(page) { await page.click('#sheet-close'); await page.waitForTimeout(450); }
+async function listenNow(page) {
+  await page.click('#talk');
+  return page.waitForFunction(() => window.flashduck.state === 'listening', null, { timeout: 5000 }).then(() => true).catch(() => false);
+}
+{
+  const mf = JSON.parse(fs.readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
+  ok(mf.display === 'standalone' && JSON.stringify(mf.display_override) === '["fullscreen","standalone"]', 'manifest display standalone + display_override fullscreen,standalone');
+  const { ctx, page } = await open({ width: 412, height: 915 }, { init: READY_INIT });
+  let s = await R(page);
+  ok(!s.on && !s.wake && s.req === 0 && await page.isHidden('#ready-badge') && !(await page.isChecked('#always')), 'Toujours prêt OFF by default, no screen lock asked');
+  ok(s.fsSupported && await page.isVisible('#btn-fs'), 'full screen button shown when the API exists');
+  const fb = await page.evaluate(() => { const r = document.getElementById('btn-fs').getBoundingClientRect(); return [r.width, r.height, document.getElementById('btn-fs').getAttribute('aria-label')]; });
+  ok(fb[0] >= 48 && fb[1] >= 48 && fb[2] === FR.fullscreenOn, 'full screen button 48 px, label "' + fb[2] + '"');
+  await page.click('#btn-fs'); await page.waitForTimeout(400);
+  s = await R(page);
+  ok(s.fs && await page.getAttribute('#btn-fs', 'aria-pressed') === 'true' && await page.getAttribute('#btn-fs', 'aria-label') === FR.fullscreenOff, 'tap -> full screen, button says "' + FR.fullscreenOff + '"');
+  await page.screenshot({ path: SHOTS3 + '412x915-fullscreen.png' });
+  await page.click('#btn-fs'); await page.waitForTimeout(400);
+  ok(!(await R(page)).fs && await page.getAttribute('#btn-fs', 'aria-label') === FR.fullscreenOn, 'tap again -> leaves full screen');
+  // « Toujours prêt » ON
+  await openSheet(page);
+  ok((await page.textContent('#always-hint')) === FR.alwaysReadyHint, 'battery note shown: "' + FR.alwaysReadyHint + '"');
+  await page.click('label:has(#always)'); await page.waitForTimeout(500);
+  s = await R(page);
+  ok(s.on && s.wake && s.req === 1 && s.fs && (await page.textContent('#always-note')) === '', 'Toujours prêt ON -> screen lock acquired + full screen');
+  await page.screenshot({ path: SHOTS3 + '412x915-settings-always-ready.png' });
+  await closeSheet(page);
+  ok(await page.isVisible('#ready-badge'), 'header badge "Toujours prêt" shown');
+  await page.screenshot({ path: SHOTS3 + '412x915-always-ready.png' });
+  await converse(page);
+  ok((await R(page)).wake, 'screen lock kept after a conversation');
+  // hidden -> lock released by Chrome; visible -> re-acquired, full screen lost -> tap-to-resume overlay
+  await page.evaluate(() => window.__setHidden(true)); await page.waitForTimeout(200);
+  ok(!(await R(page)).wake && !(await R(page)).fs, 'page hidden -> lock released, full screen gone (simulated)');
+  await page.evaluate(() => window.__setHidden(false)); await page.waitForTimeout(400);
+  s = await R(page);
+  ok(s.wake && s.req === 2 && s.resumeShown, 'visible again -> lock re-acquired without a tap, tap-to-resume shown (' + JSON.stringify(s) + ')');
+  ok((await page.textContent('.resume-title')) === FR.resumeTitle, 'resume overlay text "' + FR.resumeTitle + '"');
+  await page.screenshot({ path: SHOTS3 + '412x915-tap-to-resume.png' });
+  await page.click('#resume'); await page.waitForTimeout(400);
+  s = await R(page);
+  ok(s.fs && !s.resumeShown && s.wake, 'tap resume -> full screen back, overlay gone');
+  // Escape closes the overlay too
+  await page.evaluate(() => window.__setHidden(true)); await page.evaluate(() => window.__setHidden(false)); await page.waitForTimeout(400);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  ok(!(await R(page)).resumeShown, 'Escape closes the resume overlay');
+  // hands-free listening when hidden: mic stops; tap resume starts listening again
+  if (!(await page.isChecked('#handsfree'))) await page.click('label:has(#handsfree)');
+  if (await listenNow(page)) {
+    await page.evaluate(() => window.__setHidden(true)); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => window.flashduck.state) === 'idle' && await liveTracks(page) === 0, 'listening + hidden -> mic tracks stopped, idle');
+    await page.waitForTimeout(1500);
+    ok(await page.evaluate(() => window.flashduck.state) === 'idle' && await liveTracks(page) === 0, 'still no mic while hidden');
+    await page.evaluate(() => window.__setHidden(false)); await page.waitForTimeout(400);
+    ok((await R(page)).resumeShown && await page.evaluate(() => window.flashduck.state) === 'idle', 'back visible -> no auto mic, asks for a tap');
+    await page.click('#resume');
+    ok(await page.waitForFunction(() => window.flashduck.state === 'listening', null, { timeout: 5000 }).then(() => true).catch(() => false), 'tap resume -> hands-free listening again');
+    await page.click('#talk'); await page.waitForFunction(() => window.flashduck.state === 'idle', null, { timeout: 15000 }).catch(() => {});
+    await page.evaluate(() => document.getElementById('talk').click()); // stop the next hands-free take if it began
+    await page.waitForTimeout(300); if (await page.evaluate(() => window.flashduck.state) !== 'idle') await page.click('#talk');
+  } else ok(false, 'could not start listening');
+  await page.click('label:has(#handsfree)');
+  await page.waitForFunction(() => window.flashduck.state === 'idle', null, { timeout: 15000 }).catch(() => {});
+  // OFF -> lock released at once
+  await openSheet(page); await page.click('label:has(#always)'); await page.waitForTimeout(300); await closeSheet(page);
+  s = await R(page);
+  ok(!s.on && !s.wake && await page.isHidden('#ready-badge'), 'Toujours prêt OFF -> lock released, badge hidden (' + JSON.stringify(s) + ')');
+  await page.evaluate(() => window.__setHidden(true)); await page.evaluate(() => window.__setHidden(false)); await page.waitForTimeout(300);
+  ok(!(await R(page)).resumeShown && !(await R(page)).wake, 'mode OFF -> nothing re-acquired, no overlay');
+  // dance + hidden: mic stops
+  await page.click('label:has(#dance)'); await page.waitForFunction(() => window.flashduck.dance.on, null, { timeout: 5000 }).catch(() => {});
+  await page.evaluate(() => window.__setHidden(true)); await page.waitForTimeout(300);
+  ok(!(await page.evaluate(() => window.flashduck.dance.on)) && await liveTracks(page) === 0, 'dance + hidden -> mic stopped');
+  await page.evaluate(() => window.__setHidden(false)); await page.waitForTimeout(800);
+  await page.click('label:has(#dance)');
+  await ctx.close();
+}
+{
+  // no Wake Lock API -> clear message, full screen still works
+  const { ctx, page } = await open({ width: 412, height: 915 }, { init: READY_INIT, initArg: { wake: 'none' } });
+  await openSheet(page); await page.click('label:has(#always)'); await page.waitForTimeout(400);
+  ok((await page.textContent('#always-note')) === FR.wakeUnsupported && (await R(page)).fs, 'no wakeLock -> "' + FR.wakeUnsupported + '", full screen on');
+  await page.screenshot({ path: SHOTS3 + '412x915-no-wakelock.png' });
+  await ctx.close();
+}
+for (const vp of [{ width: 800, height: 1280 }]) {
+  const { ctx, page } = await open(vp, { init: READY_INIT });
+  await openSheet(page); await page.click('label:has(#always)'); await page.waitForTimeout(400); await closeSheet(page);
+  await page.screenshot({ path: SHOTS3 + '800x1280-always-ready.png' });
+  await page.evaluate(() => window.__setHidden(true)); await page.evaluate(() => window.__setHidden(false)); await page.waitForTimeout(400);
+  ok((await R(page)).resumeShown, '800x1280 resume overlay');
+  await page.screenshot({ path: SHOTS3 + '800x1280-tap-to-resume.png' });
+  await ctx.close();
+}
+{
+  const { ctx, page } = await open({ width: 412, height: 915 }, { query: '?mock=1&lang=en', init: READY_INIT });
+  ok(await page.getAttribute('#btn-fs', 'aria-label') === EN.fullscreenOn && (await page.textContent('#always-hint')) === EN.alwaysReadyHint, 'EN strings: "' + EN.fullscreenOn + '", battery note');
+  await ctx.close();
 }
 
 ok(consoleIssues.length === 0, 'console clean: ' + consoleIssues.slice(0, 6).join(' | '));

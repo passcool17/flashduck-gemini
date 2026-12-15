@@ -5,8 +5,15 @@ Talk to Gemini by voice, on a tablet, with an animated robot-duck face. Made for
 - **Link:** https://passcool17.github.io/flashduck-gemini/
 - **Test mode (no key, no Gemini):** https://passcool17.github.io/flashduck-gemini/?mock=1
 - **English UI:** add `?lang=en` (French is the default).
-- **Version:** 1.1.3 (Dec 15, 2026)
+- **Version:** 1.2.0 (Dec 15, 2026)
 - **Status:** v1 published. Tested with fake Gemini answers only; a real conversation with a real key is **not tested yet**.
+
+## What's new in 1.2.0
+- **Full screen button** (header, next to Settings): Fullscreen API, only from a tap; tap again, Esc or Android back to leave. Hidden when the browser has no Fullscreen API (iPhone Safari pages).
+- **Manifest:** `display_override: ["fullscreen", "standalone"]`. An installed app opens full screen on Android; iOS and others fall back to standalone. An already installed app picks this up when Chrome refreshes the manifest, or after a reinstall.
+- **« Toujours prêt » / "Always ready"** (Settings, OFF at every start): full screen + Screen Wake Lock, kept after conversations and while dancing. Header badge while on. The lock comes back by itself when the page is visible again. Full screen can only come back from a tap, so a « Touche pour réveiller le canard » overlay appears. Turning it off releases the lock. Battery note: « Ça prend plus de batterie : branche la tablette. » A message shows when the device has no Wake Lock or refuses it (power saver).
+- **Mic privacy, stricter:** listening stops as soon as the page is hidden or closed (`visibilitychange`/`pagehide`). Hands-free never reopens the mic for a hidden page; when the page comes back it waits for a tap. Dance mode already stopped when hidden.
+- **Background research:** see BACKGROUND.md. A PWA can't keep the mic with the screen off or the app hidden on Android.
 
 ## What's new in 1.1.3
 - **Gemini busy (503/500/502/504) no longer stops the turn.** The same recorded WAV is re-sent (the child does not speak again): main model up to 3 retries (~1 s, 2.5 s, 5 s, ±20 % jitter), then the lighter model (1 + 1 retry). Status shows « Gemini est occupé, je réessaie… » with the duck thinking. No new try starts after ~20 s; each request still has its 30 s timeout.
@@ -88,6 +95,7 @@ window.addEventListener('stateChanged', (e) => {
 ## Files
 - `index.html`, `styles.css`, `manifest.webmanifest`, `sw.js` (cache `flashduck-gemini-<version>`, install fails if a core file is empty, one reload when a new version takes over)
 - `js/app.js` (state machine, UI), `js/gemini.js` (requests, safety, mock transport), `js/audio.js` + `js/rec-worklet.js` (mic, player), `js/face-duck.js` (face), `js/strings.js` (EN + FR)
+- `BACKGROUND.md` (can a PWA listen in the background? options, costs)
 - `tests/e2e.mjs` (Playwright: 800x1280, 1280x800, 412x915), `tests/server.mjs`, `tools/icons.mjs`
 
 ## Tests

@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core';
 import { serve } from './server.mjs';
 const live = process.argv[2];
 let srv, base; if (live) base = live; else ({ srv, base } = await serve(38661));
-const OUT = '/workspace/qa/flashduck-gemini/v1.1.3/' + (live ? 'live-' : '');
+const OUT = '/workspace/qa/flashduck-gemini/v1.2.0/' + (live ? 'live-' : '');
 const FAKE = 'TEST-ONLY-NOT-A-REAL-KEY-' + 'x'.repeat(14);
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 for (const [name, resp] of [['badkey', { status: 400, json: { error: { code: 400, message: 'API key not valid.', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } } }], ['busy503', { status: 503, json: { error: { code: 503 } } }], ['network', { abort: true }]]) {

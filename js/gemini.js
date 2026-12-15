@@ -2,6 +2,9 @@
 // The API key goes only in the x-goog-api-key header to generativelanguage.googleapis.com, never in a URL.
 export const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
 export const CHAT_MODEL = 'gemini-3.8-flash';
+// If Google retires the first id (404), the next one is tried once.
+export const CHAT_FALLBACKS = ['gemini-3.6-flash'];
+export const CHAT_TIMEOUT_MS = 30000, TTS_TIMEOUT_MS = 25000;
 export const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 export const TTS_VOICE = 'Puck';
 
@@ -19,6 +22,10 @@ export const SYSTEM = [
   'Tu ne peux pas régler de minuterie, faire jouer de la musique ni contrôler la maison : dis-le simplement si on te le demande.',
   'Dans le champ heard, écris ce que tu as compris du message vocal. Dans le champ reply, écris ta réponse.',
 ].join('\n');
+
+// A pasted key can carry spaces, line breaks or invisible characters (zero-width space, curly quote).
+// Chrome refuses such a header outright (TypeError), so keep only the visible ASCII characters.
+export function cleanKey(k) { return String(k || '').replace(/[^\x21-\x7e]/g, ''); }
 
 export class GeminiError extends Error {
   constructor(kind, status) { super(kind); this.kind = kind; this.status = status; }
@@ -39,7 +46,6 @@ export function buildChatBody(audioB64, history) {
     contents,
     safetySettings: SAFETY,
     generationConfig: {
-      temperature: 0.7,
       maxOutputTokens: 800,
       thinkingConfig: { thinkingLevel: 'low' },
       responseMimeType: 'application/json',
@@ -55,26 +61,48 @@ export function buildTtsBody(text) {
   };
 }
 
-async function post(model, key, body, signal) {
+// HTTP status + Google's error text -> one cause the app can name. Never looks at or returns the key.
+export function classify(status, text = '') {
+  if (status === 429) return 'quota';
+  if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid|API_KEY_|PERMISSION_DENIED/i.test(text)) return 'badKey';
+  if (status === 404) return 'model';
+  if (status === 400) return 'request';
+  return 'server';
+}
+function reasonOf(text) {
+  try { const e = JSON.parse(text).error || {}; const d = (e.details || []).find((x) => x.reason); return (e.status || '') + (d ? ' ' + d.reason : ''); } catch { return ''; }
+}
+async function post(model, key, body, signal, timeoutMs) {
+  // own timeout, combined with the caller's Stop button
+  const ctl = new AbortController();
+  const onAbort = () => ctl.abort(signal.reason);
+  signal?.addEventListener('abort', onAbort, { once: true });
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs);
   let res;
   try {
     res = await fetch(API + model + ':generateContent', {
-      method: 'POST', signal, cache: 'no-store', referrerPolicy: 'no-referrer',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      method: 'POST', signal: ctl.signal, cache: 'no-store', referrerPolicy: 'no-referrer',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': cleanKey(key) },
       body: JSON.stringify(body),
     });
+    if (!res.ok) {
+      let text = '';
+      try { text = await res.text(); } catch { /* ignore */ }
+      const kind = classify(res.status, text);
+      console.debug('[Flashduck] Gemini', model, 'HTTP', res.status, reasonOf(text) || kind);   // status only: no key, no URL
+      throw new GeminiError(kind, res.status);
+    }
+    return await res.json();
   } catch (e) {
+    if (e instanceof GeminiError) throw e;
+    if (timedOut) { console.debug('[Flashduck] Gemini', model, 'timeout', timeoutMs, 'ms'); throw new GeminiError('slow'); }
     if (e.name === 'AbortError') throw e;
-    throw new GeminiError(navigator.onLine === false ? 'offline' : 'server');
+    console.debug('[Flashduck] Gemini', model, 'network error', e.name);
+    throw new GeminiError(navigator.onLine === false ? 'offline' : 'network');
+  } finally {
+    clearTimeout(timer); signal?.removeEventListener('abort', onAbort);
   }
-  if (!res.ok) {
-    let text = '';
-    try { text = await res.text(); } catch { /* ignore */ }
-    if (res.status === 429) throw new GeminiError('quota', 429);
-    if (res.status === 401 || res.status === 403 || /API_KEY_INVALID|API key not valid|authentication/i.test(text)) throw new GeminiError('badKey', res.status);
-    throw new GeminiError('server', res.status);
-  }
-  return res.json();
 }
 
 // Returns {heard, reply, blocked}
@@ -93,9 +121,16 @@ export function parseChat(json) {
 export function realTransport() {
   return {
     mock: false,
-    async ask(key, wavB64, history, signal) { return parseChat(await post(CHAT_MODEL, key, buildChatBody(wavB64, history), signal)); },
+    async ask(key, wavB64, history, signal) {
+      const body = buildChatBody(wavB64, history);
+      for (const model of [CHAT_MODEL, ...CHAT_FALLBACKS]) {
+        try { return parseChat(await post(model, key, body, signal, CHAT_TIMEOUT_MS)); } catch (e) {
+          if (!(e instanceof GeminiError && e.kind === 'model') || model === CHAT_FALLBACKS.at(-1)) throw e;
+        }
+      }
+    },
     async speak(key, text, signal) {
-      const json = await post(TTS_MODEL, key, buildTtsBody(text), signal);
+      const json = await post(TTS_MODEL, key, buildTtsBody(text), signal, TTS_TIMEOUT_MS);
       const part = (json?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
       if (!part) throw new GeminiError('server');
       return { b64: part.inlineData.data, mimeType: part.inlineData.mimeType || 'audio/wav' };

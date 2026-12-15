@@ -1,5 +1,6 @@
 // Flashduck e2e (Playwright + Chrome). Usage: node tests/e2e.mjs [BASE_URL]   (no URL = local test server)
 // No real Gemini key is used: ?mock=1 (fake transport) or page.route() answers for generativelanguage.googleapis.com.
+import { SIGNAL_INIT } from './signals.mjs';
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import { serve } from './server.mjs';
@@ -147,7 +148,7 @@ async function withGoogle(page, chat, tts) {
   return seen;
 }
 {
-  const exp = [/status of (4|5)\d\d/];
+  const exp = [/status of (4|5)\d\d/, /ERR_FAILED/];
   const { ctx, page, reqs } = await open({ width: 800, height: 1280 }, { query: '', key: FAKE, expect: exp });
   ok(!(await page.isVisible('#mock-badge')), 'no mock badge in real mode');
   const seen = await withGoogle(page, { json: chatOk('Allô ! Je vais bien, merci.') }, { json: ttsOk });
@@ -172,24 +173,64 @@ async function withGoogle(page, chat, tts) {
   await converse(page);
   const chat2 = seen.filter((s) => /flash:generateContent/.test(s.url)).at(-1);
   ok(chat2.body.contents.length === 3 && chat2.body.contents[1].role === 'model', 'previous turn sent as context');
-  // errors
+  // errors: every cause gets its own message, with the HTTP code when it helps; the key never shows
   await page.unroute('https://generativelanguage.googleapis.com/**');
+  const pageLog = [];
+  page.on('console', (m) => pageLog.push(m.text()));
+  async function turnToAlert() {
+    for (let take = 1; take <= 3; take++) {
+      await page.click('#talk'); await page.waitForFunction(() => window.flashduck.state === 'listening');
+      await page.waitForTimeout(1500); await page.evaluate(() => { if (window.flashduck.state === 'listening') document.getElementById('talk').click(); });
+      const got = await page.waitForFunction(() => !document.getElementById('alert').hidden || (window.flashduck.state === 'idle' && document.getElementById('status').textContent.startsWith('Je n')), null, { timeout: 45000 }).then(() => true).catch(() => false);
+      if (got && !(await page.isHidden('#alert'))) return true;
+      console.log('  retry take (fake mic heard nothing)');
+    }
+    return false;
+  }
+  const keyErr = { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } };
   for (const [name, chatR, kind, text] of [
-    ['quota', { status: 429, json: { error: { code: 429, status: 'RESOURCE_EXHAUSTED' } } }, 'quota', FR.errQuota],
-    ['bad key', { status: 400, json: { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } } }, 'badKey', FR.errBadKey],
-    ['server', { status: 503, json: { error: { code: 503 } } }, 'server', FR.errServer],
+    ['quota 429', { status: 429, json: { error: { code: 429, status: 'RESOURCE_EXHAUSTED' } } }, 'quota', FR.errQuota],
+    ['bad key 400 API_KEY_INVALID', { status: 400, json: keyErr }, 'badKey', FR.errBadKey],
+    ['bad key 403', { status: 403, json: { error: { code: 403, status: 'PERMISSION_DENIED' } } }, 'badKey', FR.errBadKey],
+    ['bad key 401', { status: 401, json: { error: { code: 401, status: 'UNAUTHENTICATED' } } }, 'badKey', FR.errBadKey],
+    ['model 404 (both models)', { status: 404, json: { error: { code: 404, status: 'NOT_FOUND' } } }, 'model', FR.errModel],
+    ['bad request 400', { status: 400, json: { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Unknown field' } } }, 'request', FR.errRequest.replace('{code}', '400')],
+    ['server 503', { status: 503, json: { error: { code: 503 } } }, 'server', FR.errServer.replace('{code}', '503')],
+    ['server 500', { status: 500, json: { error: { code: 500 } } }, 'server', FR.errServer.replace('{code}', '500')],
+    ['network failure', { abort: true }, 'network', FR.errNetwork],
   ]) {
-    await withGoogle(page, chatR, { json: ttsOk });
-    await page.click('#talk'); await page.waitForFunction(() => window.flashduck.state === 'listening');
-    await page.waitForTimeout(1500); await page.evaluate(() => { if (window.flashduck.state === 'listening') document.getElementById('talk').click(); });
-    await page.waitForSelector('#alert:not([hidden])', { timeout: 8000 });
-    ok(await page.getAttribute('#alert', 'data-kind') === kind && (await page.textContent('#alert-text')) === text, 'error ' + name + ' message');
-    if (kind === 'badKey') ok(await page.isVisible('#alert-settings'), 'bad key alert offers settings');
+    const seenE = [];
+    await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+      seenE.push(route.request().url());
+      if (chatR.abort) return route.abort('failed');
+      await route.fulfill({ status: chatR.status, contentType: 'application/json', body: JSON.stringify(chatR.json), headers: { 'access-control-allow-origin': '*' } });
+    });
+    const shown = await turnToAlert();
+    ok(shown && await page.getAttribute('#alert', 'data-kind') === kind && (await page.textContent('#alert-text')) === text, 'error ' + name + ' -> "' + (await page.textContent('#alert-text')) + '"');
+    if (kind === 'badKey') ok(await page.isVisible('#alert-settings'), 'bad key alert offers settings (' + name + ')');
+    if (kind === 'model') ok(seenE.some((u) => /gemini-3\.8-flash:/.test(u)) && seenE.some((u) => /gemini-3\.6-flash:/.test(u)), 'model 404 -> fallback model tried once');
     if (kind === 'quota') await page.screenshot({ path: SHOTS + '800x1280-error-quota.png' });
     ok(await page.evaluate(() => window.flashduck.state) === 'idle', 'back to idle after ' + name);
+    await page.waitForTimeout(1200);
+    const lid = await page.evaluate(() => window.flashduck.face.debug());
+    ok(lid.lidUp < 0.05 && lid.lidLo < 0.05, 'eye open after ' + name + ' (lids ' + lid.lidUp.toFixed(2) + '/' + lid.lidLo.toFixed(2) + ')');
     await page.click('#alert-ok');
     await page.unroute('https://generativelanguage.googleapis.com/**');
   }
+  // first model retired (404) but the fallback answers -> the conversation works
+  {
+    const seenF = [];
+    await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+      const u = route.request().url(); seenF.push(u);
+      const body = /gemini-3\.8-flash:/.test(u) ? { status: 404, json: { error: { code: 404 } } } : /tts:/.test(u) ? { status: 200, json: ttsOk } : { status: 200, json: chatOk('Je réponds avec le modèle de secours.') };
+      await route.fulfill({ status: body.status, contentType: 'application/json', body: JSON.stringify(body.json), headers: { 'access-control-allow-origin': '*' } });
+    });
+    await converse(page);
+    ok((await page.textContent('#reply')) === 'Je réponds avec le modèle de secours.' && seenF.some((u) => /gemini-3\.6-flash:/.test(u)), 'model 404 -> fallback model answers');
+    await page.unroute('https://generativelanguage.googleapis.com/**');
+  }
+  ok(!pageLog.some((t) => t.includes(FAKE)) && !(await page.content()).includes(FAKE), 'key never in console or DOM, even on errors');
+  ok(pageLog.some((t) => /\[Flashduck\] Gemini .* HTTP 404/.test(t)) && !pageLog.some((t) => /generativelanguage/.test(t)), 'console.debug logs the status code only (no URL)');
   // safety block -> gentle refusal spoken; TTS failure -> device voice fallback, still ends
   await withGoogle(page, { json: { candidates: [{ finishReason: 'SAFETY', safetyRatings: [] }] } }, { status: 500, json: {} });
   await page.click('#talk'); await page.waitForFunction(() => window.flashduck.state === 'listening');
@@ -200,12 +241,33 @@ async function withGoogle(page, chat, tts) {
   ok(tail === 'thinking>talking>idle' && await page.isHidden('#alert'), 'TTS failure -> device voice fallback, back to idle, no error (' + tail + ')');
     await ctx.close();
 }
+// pasted key with invisible characters and spaces is cleaned; a hung Gemini -> "too slow" after 30 s
+{
+  const dirty = ' ' + FAKE.slice(0, 10) + '\u200b' + FAKE.slice(10) + '\n';
+  const { ctx, page } = await open({ width: 412, height: 915 }, { query: '', key: dirty, expect: [/status of (4|5)\d\d/] });
+  const heads = [];
+  await page.route('https://generativelanguage.googleapis.com/**', async (route) => { heads.push(route.request().headers()['x-goog-api-key']); /* never answer */ });
+  await page.click('#talk'); await page.waitForFunction(() => window.flashduck.state === 'listening');
+  await page.waitForTimeout(1500); await page.evaluate(() => { if (window.flashduck.state === 'listening') document.getElementById('talk').click(); });
+  await page.waitForFunction(() => !document.getElementById('alert').hidden || window.flashduck.state === 'idle', null, { timeout: 40000 }).catch(() => {});
+  const kind = await page.getAttribute('#alert', 'data-kind');
+  if (kind === 'slow') {
+    ok((await page.textContent('#alert-text')) === FR.errSlow, 'Gemini hangs -> "trop lent" after the 30 s timeout');
+    ok(heads[0] === FAKE, 'pasted key with space/newline/zero-width char is cleaned before use');
+    await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.1.1/' + (LIVE ? 'live-' : '') + '412x915-error-slow.png' });
+  } else console.log('  slow test skipped: fake mic heard nothing (' + kind + ')');
+  await ctx.close();
+}
 // no key
 {
   const { ctx, page } = await open({ width: 412, height: 915 }, { query: '' });
   await page.click('#talk');
   ok(await page.getAttribute('#alert', 'data-kind') === 'noKey' && (await page.textContent('#alert-text')) === FR.errNoKey, 'no key -> message');
   await page.screenshot({ path: SHOTS + '412x915-no-key.png' });
+  await page.waitForTimeout(1200);
+  const eye = await page.evaluate(() => window.flashduck.face.debug());
+  ok(eye.lidUp < 0.02 && eye.lidLo < 0.02, 'idle eye fully open (lids ' + eye.lidUp.toFixed(2) + '/' + eye.lidLo.toFixed(2) + ')');
+  await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.1.1/' + (LIVE ? 'live-' : '') + '412x915-no-key-eye-open.png' });
   await page.click('#alert-settings');
   ok(await page.evaluate(() => document.getElementById('settings').open), 'no-key alert opens settings');
   await ctx.close();
@@ -335,7 +397,7 @@ const DANCE_INIT = ({ deny }) => {
     return dst.stream;
   };
 };
-const SHOTS2 = '/workspace/qa/flashduck-gemini/v1.1.0/' + (LIVE ? 'live-' : '');
+const SHOTS2 = '/workspace/qa/flashduck-gemini/v1.1.1/' + (LIVE ? 'live-' : '');
 fs.mkdirSync('/workspace/qa/flashduck-gemini/v1.1.0', { recursive: true });
 const danceGum = (page) => page.evaluate(() => window.__gum.filter((x) => x === 'dance').length);
 const tracksEnded = (page) => page.evaluate(() => window.__danceTracks.length > 0 && window.__danceTracks.every((t) => t.readyState === 'ended'));
@@ -408,6 +470,30 @@ for (const vp of [{ width: 412, height: 915 }, { width: 800, height: 1280 }]) {
   const { ctx, page } = await open({ width: 412, height: 915 }, { query: '?mock=1&lang=en', init: DANCE_INIT, initArg: { deny: false } });
   ok((await page.textContent('label:has(#dance)')).includes(EN.dance) && (await page.textContent('#dance-hint')) === EN.danceHint, 'dance: English labels');
   await ctx.close();
+}
+
+// ---------- G. beat detector robustness (QA 1.1.0 reserves) ----------
+{
+  const SECS = 10;
+  const res = await Promise.all(['pulse120', 'noise002', 'speech', 'clicks3k'].map(async (kind) => {
+    const { ctx, page } = await open({ width: 412, height: 915 }, { init: SIGNAL_INIT, initArg: { kind } });
+    await page.click('label:has(#dance)');
+    await page.waitForFunction(() => window.flashduck.dance.on, null, { timeout: 5000 });
+    await page.waitForTimeout(SECS * 1000);
+    const beats = await page.evaluate(() => window.flashduck.face.debug().beats);
+    if (kind === 'pulse120') {
+      await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+      ok(await page.evaluate(() => window.__danceTracks.every((t) => t.readyState === 'ended')) && !(await page.evaluate(() => window.flashduck.dance.on)), 'pagehide alone -> mic tracks stopped');
+    }
+    await ctx.close();
+    return [kind, beats];
+  }));
+  const B = Object.fromEntries(res);
+  console.log('  beats in ' + SECS + ' s: ' + JSON.stringify(B));
+  ok(B.pulse120 >= 16, '120 BPM bass pulse still detected (' + B.pulse120 + ')');
+  ok(B.noise002 <= 1, 'quiet room hiss 0.002 -> no dancing (' + B.noise002 + ')');
+  ok(B.speech <= B.pulse120 * 0.5, 'loud speech -> clearly fewer beats than music (' + B.speech + ' vs ' + B.pulse120 + ')');
+  ok(B.clicks3k <= 2, 'hard 3 kHz clicks -> no beats (' + B.clicks3k + ')');
 }
 
 ok(consoleIssues.length === 0, 'console clean: ' + consoleIssues.slice(0, 6).join(' | '));

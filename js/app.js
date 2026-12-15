@@ -1,11 +1,11 @@
 // Flashduck: talk with Gemini, a robot duck face that listens, thinks and talks.
 import { T, LANG } from './strings.js';
 import { createFace } from './face-duck.js';
-import { realTransport, mockTransport, GeminiError } from './gemini.js';
+import { realTransport, mockTransport, GeminiError, cleanKey } from './gemini.js';
 import { startRecorder, playAudio, speakDevice, audioCtx, MicError } from './audio.js';
 import { createDance } from './dance.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 const params = new URLSearchParams(location.search);
 const MOCK = params.get('mock') === '1';
 const K_KEY = 'flashduck.key', K_VOICE = 'flashduck.voice', K_KEEP = 'flashduck.keepHistory', K_HIST = 'flashduck.history', K_HF = 'flashduck.handsFree';
@@ -51,11 +51,13 @@ window.flashduck = { get state() { return state; }, get level() { return level; 
 
 // ---------- status, alerts, bubble ----------
 function setStatus(t) { $('status').textContent = t; }
-function showAlert(kind) {
+function showAlert(kind, code) {
   if (kind === 'offline' && !$('offline').hidden) { nudgeOffline(); return; }
-  const msg = { noKey: T.errNoKey, offline: T.errOffline, micDenied: T.errMicDenied, noMic: T.errNoMic, quota: T.errQuota, badKey: T.errBadKey, server: T.errServer, audio: T.errAudio }[kind] || T.errServer;
+  const withCode = (t) => (code ? t.replace('{code}', code) : T.errServerNoCode);
+  const msg = { noKey: T.errNoKey, offline: T.errOffline, micDenied: T.errMicDenied, noMic: T.errNoMic, quota: T.errQuota, badKey: T.errBadKey, model: T.errModel, slow: T.errSlow, network: T.errNetwork, request: withCode(T.errRequest), server: withCode(T.errServer), audio: T.errAudio }[kind] || withCode(T.errServer);
   $('alert-text').textContent = msg;
   $('alert').dataset.kind = kind;
+  $('alert').dataset.code = code || '';
   $('alert-settings').hidden = !(kind === 'noKey' || kind === 'badKey');
   $('alert').hidden = false;
 }
@@ -100,7 +102,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 // ---------- conversation ----------
 const transport = MOCK ? mockTransport(T) : realTransport();
 let session = [], lastTurnAt = 0, rec = null, abort = null, player = null, run = 0;
-const getKey = () => localStorage.getItem(K_KEY) || '';
+const getKey = () => cleanKey(localStorage.getItem(K_KEY));
 const handsFree = () => $('handsfree').checked;
 
 async function startListening() {
@@ -140,7 +142,7 @@ async function send() {
     ans = await transport.ask(getKey(), audio.b64, session.slice(-6), abort.signal);
   } catch (e) {
     if (e.name === 'AbortError' || my !== run) return;
-    setState('idle'); showAlert(e instanceof GeminiError ? e.kind : 'server'); return;
+    setState('idle'); showAlert(e instanceof GeminiError ? e.kind : 'server', e?.status); return;
   }
   if (my !== run) return;
   const reply = ans.blocked ? T.blockedReply : ans.reply;
@@ -222,6 +224,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) pauseDance();
   else if (danceWanted() && state === 'idle') startDance();
 });
+// pagehide also fires when the tab is closed or put in the back/forward cache, sometimes without visibilitychange
+addEventListener('pagehide', pauseDance);
+addEventListener('pageshow', (e) => { if (e.persisted && danceWanted() && state === 'idle' && !document.hidden) startDance(); });
 window.flashduck.dance = { get on() { return dance.on; }, get wanted() { return danceWanted(); } };
 
 // ---------- local history (optional) ----------
@@ -265,7 +270,7 @@ sheet.addEventListener('close', () => { $('key').value = ''; sheet.querySelector
 sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
 $('key-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  const v = $('key').value.trim();
+  const v = cleanKey($('key').value);
   if (!v) { renderKey(T.keyEmpty); return; }
   localStorage.setItem(K_KEY, v); buzz(); renderKey(T.keySaved); hideAlert();
 });

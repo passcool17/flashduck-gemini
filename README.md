@@ -5,8 +5,17 @@ Talk to Gemini by voice, on a tablet, with an animated robot-duck face. Made for
 - **Link:** https://passcool17.github.io/flashduck-gemini/
 - **Test mode (no key, no Gemini):** https://passcool17.github.io/flashduck-gemini/?mock=1
 - **English UI:** add `?lang=en` (French is the default).
-- **Version:** 1.1.0 (Dec 15, 2026)
+- **Version:** 1.1.1 (Dec 15, 2026)
 - **Status:** v1 published. Tested with fake Gemini answers only; a real conversation with a real key is **not tested yet**.
+
+## What's new in 1.1.1
+- Clear Gemini errors (the old catch-all « Gemini ne répond pas » is gone): key missing, key refused (400 API_KEY_INVALID / 401 / 403), model not found (404), quota (429), too slow (30 s timeout), can't reach Gemini (network), « Erreur Gemini (code N) » otherwise, « Gemini a refusé la demande (code 400) » for a bad request. Only the status code goes to console.debug, never the key or URL.
+- If the chat model id is retired (404), the app tries gemini-3.6-flash once.
+- A pasted key is cleaned (spaces, line breaks, invisible characters): Chrome refuses a header with a zero-width space, which used to show as « Gemini ne répond pas ».
+- Removed the deprecated temperature setting from the chat request.
+- Idle eye fully open (the 32 % upper lid of the firmware's idle style looked like a half-closed eye on the phone).
+- Dance mode ignores room hiss (absolute + adaptive noise-floor gate), voices and clicks (bass flux must be 2x the 300-5000 Hz flux); the mic also stops on pagehide.
+- New tests/beat-lab.mjs (16 s per signal) and e2e checks for each error code, eye open, noise/speech/clicks, pagehide.
 
 ## What's new in 1.1.0: Dance mode (phase 2, option A0)
 - New "Dance mode" switch (OFF at every start). The mic is asked for only when you turn it on.

@@ -10,9 +10,9 @@ const C = {
   orange: '#f87604', orangeDark: '#da5302', orangeLight: '#ff9a3c',
   lens: '#070707', lensRim: '#2a2a2a', mouth: '#2b160a', slot: '#050506', dot: '#b4b1ba',
 };
-// Flashduck StyleFor(): upper lid, lower lid, pupil scale, gaze x, gaze y, move min/max ms, blink min/max ms, iris colour.
+// Flashduck StyleFor() (idle lids set to 0 in 1.1.1: the 0.32 sleepy lid looked half closed on the phone): upper lid, lower lid, pupil scale, gaze x, gaze y, move min/max ms, blink min/max ms, iris colour.
 const STYLE = {
-  idle:      { up: 0.32, lo: 0.10, pupil: 1.00, gx: 9,  gy: 5, mv: [1400, 3400], bl: [3000, 6500], col: [0xff, 0xb0, 0x00] },
+  idle:      { up: 0.00, lo: 0.00, pupil: 1.00, gx: 9,  gy: 5, mv: [1400, 3400], bl: [3000, 6500], col: [0xff, 0xb0, 0x00] },
   listening: { up: 0.00, lo: 0.00, pupil: 1.35, gx: 3,  gy: 2, mv: [1500, 3000], bl: [5000, 9000], col: [0x9b, 0x7b, 0xff] },
   thinking:  { up: 0.08, lo: 0.02, pupil: 0.70, gx: 12, gy: 3, mv: [900, 1400],  bl: [3000, 6500], col: [0x2f, 0xd0, 0xff] },
   talking:   { up: 0.10, lo: 0.02, pupil: 1.15, gx: 11, gy: 5, mv: [400, 1000],  bl: [1600, 3000], col: [0xff, 0x5a, 0x2a] },
@@ -221,7 +221,7 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
 
   return {
     setState, setLevel, setDance, setDanceLevel, beat,
-    debug: () => ({ state, beak, frame, level: levelIn, dance: danceOn, beats, hop, sway }),
+    debug: () => ({ state, beak, frame, level: levelIn, dance: danceOn, beats, hop, sway, lidUp: cur.up, lidLo: cur.lo, blinking: blinkAt >= 0 }),
     destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('visibilitychange', onVis); },
   };
 }

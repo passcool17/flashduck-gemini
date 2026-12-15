@@ -33,3 +33,8 @@ Go: Pascal Dec 14 2026 21:09 (app), 21:11 (character = XGO-Duck), 21:15 (fully s
 ## 1.1.0 (Dec 15, 2026, Toronto morning)
 - Dance mode (phase 2 A0): js/dance.js (local beat detector + mic controller), face hop/sway/beak on beats, switch OFF by default, mic only after the tap, released on off / hidden / Talk.
 - e2e section F: fake 120 BPM bass pulse injected as the dance mic; checks no mic before toggle, beats + BPM, sway, no network while dancing, Talk pauses and resumes, hidden stops tracks, toggle off stops tracks, denied message, reduced motion, English labels.
+
+## 1.1.1 (Dec 15, 2026, Toronto morning)
+- Pascal's phone bug: catch-all "Gemini ne répond pas" replaced by one message per cause; key cleaning; 30 s / 25 s timeouts; 404 fallback model; temperature removed.
+- Idle eye open (idle lids 0).
+- QA 1.1.0 reserves: noise gate + bass/mid flux ratio (beat lab 16 s: pulse120 29-31, pulse90 22-24, music 28-31, noise 0.002 0, noise 0.01 0, speech 38 -> 10-12, 3 kHz clicks 29 -> 0); pagehide stops the mic.

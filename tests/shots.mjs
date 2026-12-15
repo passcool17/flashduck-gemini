@@ -4,7 +4,7 @@ import { serve } from './server.mjs';
 const live = process.argv[2];
 let srv, base;
 if (live) base = live; else ({ srv, base } = await serve(38633));
-const OUT = '/workspace/qa/flashduck-gemini/v1.1.1/' + (live ? 'live-' : '');
+const OUT = '/workspace/qa/flashduck-gemini/v1.1.3/' + (live ? 'live-' : '');
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 let fails = 0;
 for (const [w, h] of [[412, 915], [800, 1280], [1280, 800], [1440, 900]]) {

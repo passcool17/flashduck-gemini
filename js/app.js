@@ -5,7 +5,7 @@ import { realTransport, mockTransport, GeminiError, cleanKey } from './gemini.js
 import { startRecorder, playAudio, speakDevice, audioCtx, MicError } from './audio.js';
 import { createDance } from './dance.js';
 
-export const VERSION = '1.1.2';
+export const VERSION = '1.1.3';
 const params = new URLSearchParams(location.search);
 const MOCK = params.get('mock') === '1';
 const K_KEY = 'flashduck.key', K_VOICE = 'flashduck.voice', K_KEEP = 'flashduck.keepHistory', K_HIST = 'flashduck.history', K_HF = 'flashduck.handsFree';
@@ -54,7 +54,7 @@ function setStatus(t) { $('status').textContent = t; }
 function showAlert(kind, code) {
   if (kind === 'offline' && !$('offline').hidden) { nudgeOffline(); return; }
   const withCode = (t) => (code ? t.replace('{code}', code) : T.errServerNoCode);
-  const msg = { noKey: T.errNoKey, offline: T.errOffline, micDenied: T.errMicDenied, noMic: T.errNoMic, quota: T.errQuota, badKey: T.errBadKey, model: T.errModel, slow: T.errSlow, network: T.errNetwork, request: withCode(T.errRequest), server: withCode(T.errServer), audio: T.errAudio }[kind] || withCode(T.errServer);
+  const msg = { noKey: T.errNoKey, offline: T.errOffline, micDenied: T.errMicDenied, noMic: T.errNoMic, quota: T.errQuota, badKey: T.errBadKey, model: T.errModel, busy: T.errBusy, slow: T.errSlow, network: T.errNetwork, request: withCode(T.errRequest), server: withCode(T.errServer), audio: T.errAudio }[kind] || withCode(T.errServer);
   $('alert-text').textContent = msg;
   $('alert').dataset.kind = kind;
   $('alert').dataset.code = code || '';
@@ -139,7 +139,7 @@ async function send() {
   if (Date.now() - lastTurnAt > 10 * 60 * 1000) session = [];
   let ans;
   try {
-    ans = await transport.ask(getKey(), audio.b64, session.slice(-6), abort.signal);
+    ans = await transport.ask(getKey(), audio.b64, session.slice(-6), abort.signal, () => { if (my === run && state === 'thinking') setStatus(T.stRetrying); });
   } catch (e) {
     if (e.name === 'AbortError' || my !== run) return;
     setState('idle'); showAlert(e instanceof GeminiError ? e.kind : 'server', e?.status); return;
@@ -187,9 +187,10 @@ $('handsfree').addEventListener('change', () => { localStorage.setItem(K_HF, han
 // ---------- dance mode (phase 2, option A0) ----------
 // The mic only feeds an AnalyserNode on this device to find the beat. Nothing is recorded, stored or sent.
 // Always OFF at start, so the mic is only asked for after a tap on the switch.
-let danceStarting = false, lastDanceText = 0;
+let danceStarting = false, lastDanceText = 0, danceLast = null;
 const dance = createDance({
   onFrame: (r) => {
+    danceLast = r;
     face.setDanceLevel(r.level);
     const now = performance.now();
     if (state !== 'idle' || now - lastDanceText < 1000) return;
@@ -227,7 +228,7 @@ document.addEventListener('visibilitychange', () => {
 // pagehide also fires when the tab is closed or put in the back/forward cache, sometimes without visibilitychange
 addEventListener('pagehide', pauseDance);
 addEventListener('pageshow', (e) => { if (e.persisted && danceWanted() && state === 'idle' && !document.hidden) startDance(); });
-window.flashduck.dance = { get on() { return dance.on; }, get wanted() { return danceWanted(); } };
+window.flashduck.dance = { get last() { return danceLast; }, get on() { return dance.on; }, get wanted() { return danceWanted(); } };
 
 // ---------- local history (optional) ----------
 function saveHistory(heard, reply) {

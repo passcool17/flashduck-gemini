@@ -5,12 +5,14 @@
 // A beat = a sudden rise of bass energy (30-170 Hz spectral flux) that
 //  1) beats the recent average by k standard deviations (adaptive threshold),
 //  2) is loud enough: bass peak above an absolute floor and well above the room's own noise floor (gate),
-//  3) is mostly bass: bass flux clearly larger than mid flux (300-5000 Hz), so voices, claps and clicks don't count.
+//  3) is mostly bass: bass flux clearly larger than mid flux (300-5000 Hz), so claps and clicks don't count,
+//     and larger than the low-mid flux (180-600 Hz), where a voice's harmonics sit (a kick has almost nothing there).
 export function createBeatDetector({ binHz, lowHz = [30, 140], midHz = [300, 5000], minGapMs = 280, histLen = 45, k = 1.4,
-  absFloorDb = -58, aboveFloorDb = 12, bassOverMid = 2 } = {}) {
+  absFloorDb = -58, aboveFloorDb = 12, bassOverMid = 2, lowMidHz = [180, 600], bassOverLowMid = 3 } = {}) {
   const a = Math.max(1, Math.floor(lowHz[0] / binHz)), b = Math.max(a + 1, Math.ceil(lowHz[1] / binHz));
   const ma = Math.floor(midHz[0] / binHz), mb = Math.ceil(midHz[1] / binHz);
-  let prevB = null, prevM = null, lastBeat = -1e9, level = 0, floorDb = -100;
+  const la = Math.floor(lowMidHz[0] / binHz), lb = Math.ceil(lowMidHz[1] / binHz);
+  let prevB = null, prevM = null, prevL = null, lastBeat = -1e9, level = 0, floorDb = -100;
   const hist = [], gaps = [];
   const mag = (db) => (Number.isFinite(db) ? Math.pow(10, db / 20) : 0);
   return {
@@ -19,7 +21,9 @@ export function createBeatDetector({ binHz, lowHz = [30, 140], midHz = [300, 500
       let peakDb = -200, fluxB = 0, fluxM = 0;
       for (let i = a; i <= b; i++) { const d = spec[i]; if (d > peakDb) peakDb = d; const m = mag(d); curB[i - a] = m; if (prevB) { const x = m - prevB[i - a]; if (x > 0) fluxB += x; } }
       for (let i = ma; i <= mb; i++) { const m = mag(spec[i]); curM[i - ma] = m; if (prevM) { const x = m - prevM[i - ma]; if (x > 0) fluxM += x; } }
-      prevB = curB; prevM = curM;
+      const curL = new Float32Array(lb - la + 1); let fluxL = 0;
+      for (let i = la; i <= lb; i++) { const m = mag(spec[i]); curL[i - la] = m; if (prevL) { const x = m - prevL[i - la]; if (x > 0) fluxL += x; } }
+      prevB = curB; prevM = curM; prevL = curL; fluxL /= curL.length;
       fluxB /= curB.length; fluxM /= curM.length;
       // room noise floor of the bass peak: follows quickly down, slowly up
       floorDb += (peakDb - floorDb) * (peakDb < floorDb ? 0.2 : 0.004);
@@ -28,14 +32,14 @@ export function createBeatDetector({ binHz, lowHz = [30, 140], midHz = [300, 500
       const sd = Math.sqrt(hist.reduce((s, x) => s + (x - mean) ** 2, 0) / hist.length);
       level += (Math.min(1, rms * 3.5) - level) * 0.15;
       const loud = peakDb > absFloorDb && peakDb > floorDb + aboveFloorDb;
-      const bassy = fluxB > bassOverMid * fluxM;
+      const bassy = fluxB > bassOverMid * fluxM && fluxB > bassOverLowMid * fluxL;
       let beat = false;
       if (hist.length >= 12 && fluxB > mean + k * sd && loud && bassy && t - lastBeat > minGapMs) {
         const gap = t - lastBeat;
         if (gap < 2000) { gaps.push(gap); if (gaps.length > 10) gaps.shift(); }
         lastBeat = t; beat = true;
       }
-      return { beat, energy: peakDb, flux: fluxB, level, bpm: bpmFrom(gaps), sinceBeat: t - lastBeat };
+      return { beat, energy: peakDb, flux: fluxB, fluxLowMid: fluxL, fluxMid: fluxM, floorDb, level, bpm: bpmFrom(gaps), sinceBeat: t - lastBeat };
     },
   };
 }

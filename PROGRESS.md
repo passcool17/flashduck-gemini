@@ -39,3 +39,8 @@ Go: Pascal Dec 14 2026 21:09 (app), 21:11 (character = XGO-Duck), 21:15 (fully s
 - Idle eye open (idle lids 0).
 - QA 1.1.0 reserves: noise gate + bass/mid flux ratio (beat lab 16 s: pulse120 29-31, pulse90 22-24, music 28-31, noise 0.002 0, noise 0.01 0, speech 38 -> 10-12, 3 kHz clicks 29 -> 0); pagehide stops the mic.
 - 1.1.2: bass band 30-140 Hz (speech 6-7 beats / 16 s), version bump so 1.1.1 caches update.
+
+## 1.1.3 (Dec 15, 2026, ~09:20 Toronto)
+- Source: Pascal 09:06 (S20 showed « Erreur Gemini (code 503) ») via Chef de cabinet. Retry/backoff + gemini-3.5-flash-lite fallback + TTS device-voice fallback + kid message.
+- Speech-rejection loop (exit: speech-loud ≤ 8 beats/16 s, kicks kept; max 5 tries / 30 min). Try 1 low-mid ratio 1.5: speech 26. Try 2 ratio 3: speech 0, bass100 31, bass60-90 24, music 31. Stopped at try 2.
+

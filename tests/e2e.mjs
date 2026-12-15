@@ -11,6 +11,7 @@ const argBase = process.argv.find((a) => /^https?:/.test(a));
 const LIVE = !!argBase;
 let server = null, BASE = argBase ? argBase.replace(/\/?$/, '/') : null;
 if (!LIVE) { server = await serve(38631); BASE = server.base; }
+const SHOTS2 = '/workspace/qa/flashduck-gemini/v1.1.3/' + (LIVE ? 'live-' : '');
 const SHOTS = '/workspace/qa/flashduck-gemini/shots/' + (LIVE ? 'live-' : '');
 fs.mkdirSync('/workspace/qa/flashduck-gemini/shots', { recursive: true });
 const FAKE = 'TEST-ONLY-NOT-A-REAL-KEY-' + 'x'.repeat(14);
@@ -195,8 +196,6 @@ async function withGoogle(page, chat, tts) {
     ['bad key 401', { status: 401, json: { error: { code: 401, status: 'UNAUTHENTICATED' } } }, 'badKey', FR.errBadKey],
     ['model 404 (both models)', { status: 404, json: { error: { code: 404, status: 'NOT_FOUND' } } }, 'model', FR.errModel],
     ['bad request 400', { status: 400, json: { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Unknown field' } } }, 'request', FR.errRequest.replace('{code}', '400')],
-    ['server 503', { status: 503, json: { error: { code: 503 } } }, 'server', FR.errServer.replace('{code}', '503')],
-    ['server 500', { status: 500, json: { error: { code: 500 } } }, 'server', FR.errServer.replace('{code}', '500')],
     ['network failure', { abort: true }, 'network', FR.errNetwork],
   ]) {
     const seenE = [];
@@ -208,7 +207,8 @@ async function withGoogle(page, chat, tts) {
     const shown = await turnToAlert();
     ok(shown && await page.getAttribute('#alert', 'data-kind') === kind && (await page.textContent('#alert-text')) === text, 'error ' + name + ' -> "' + (await page.textContent('#alert-text')) + '"');
     if (kind === 'badKey') ok(await page.isVisible('#alert-settings'), 'bad key alert offers settings (' + name + ')');
-    if (kind === 'model') ok(seenE.some((u) => /gemini-3\.8-flash:/.test(u)) && seenE.some((u) => /gemini-3\.6-flash:/.test(u)), 'model 404 -> fallback model tried once');
+    if (kind === 'model') ok(seenE.some((u) => /gemini-3\.8-flash:/.test(u)) && seenE.some((u) => /gemini-3\.5-flash-lite:/.test(u)), 'model 404 -> fallback model tried once');
+    if (kind === 'quota') ok(seenE.filter((u) => /flash:generateContent/.test(u)).length === 1, 'quota 429 without retryDelay -> no retry');
     if (kind === 'quota') await page.screenshot({ path: SHOTS + '800x1280-error-quota.png' });
     ok(await page.evaluate(() => window.flashduck.state) === 'idle', 'back to idle after ' + name);
     await page.waitForTimeout(1200);
@@ -226,8 +226,70 @@ async function withGoogle(page, chat, tts) {
       await route.fulfill({ status: body.status, contentType: 'application/json', body: JSON.stringify(body.json), headers: { 'access-control-allow-origin': '*' } });
     });
     await converse(page);
-    ok((await page.textContent('#reply')) === 'Je réponds avec le modèle de secours.' && seenF.some((u) => /gemini-3\.6-flash:/.test(u)), 'model 404 -> fallback model answers');
+    ok((await page.textContent('#reply')) === 'Je réponds avec le modèle de secours.' && seenF.some((u) => /gemini-3\.5-flash-lite:/.test(u)), 'model 404 -> fallback model answers');
     await page.unroute('https://generativelanguage.googleapis.com/**');
+  }
+  // 1.1.3: Gemini busy (503/500) -> same recording retried with backoff, then the lighter model, then the kid message
+  async function busyTurn(handler, shotRetrying) {
+    const seenB = [];
+    await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+      const u = route.request().url(); const body = route.request().postDataJSON(); seenB.push({ u, body });
+      const r = handler(u, seenB.filter((s) => s.u === u).length);
+      await route.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.json), headers: { 'access-control-allow-origin': '*' } });
+    });
+    let res = null;
+    for (let take = 1; take <= 3 && !res; take++) {
+      const before = (await states(page)).length;
+      seenB.length = 0;
+      await page.click('#talk'); await page.waitForFunction(() => window.flashduck.state === 'listening');
+      await page.waitForTimeout(1500); await page.evaluate(() => { if (window.flashduck.state === 'listening') document.getElementById('talk').click(); });
+      if (shotRetrying) {
+        const st = await page.waitForFunction((t) => document.getElementById('status').textContent === t, FR.stRetrying, { timeout: 6000 }).then(() => true).catch(() => false);
+        if (st) { ok(true, 'retrying status shown: "' + FR.stRetrying + '"'); await page.screenshot({ path: SHOTS2 + '800x1280-retrying.png' }); }
+      }
+      await page.waitForFunction(() => window.flashduck.state === 'idle', null, { timeout: 45000 }).catch(() => {});
+      const heardNothing = seenB.length === 0;
+      if (heardNothing) { console.log('  retry take (fake mic heard nothing)'); if (await page.isVisible('#alert')) await page.click('#alert-ok'); continue; }
+      res = { seen: seenB.slice(), seq: (await states(page)).slice(before) };
+    }
+    await page.unroute('https://generativelanguage.googleapis.com/**');
+    return res;
+  }
+  const chatBusy = (code) => ({ status: code, json: { error: { code } } });
+  {
+    const r = await busyTurn((u, n) => /tts:/.test(u) ? { status: 200, json: ttsOk } : n === 1 ? chatBusy(503) : { status: 200, json: chatOk('Me revoilà !') }, true);
+    const chats = r.seen.filter((s) => /gemini-3\.8-flash:/.test(s.u));
+    const a = chats.map((c) => c.body.contents.at(-1).parts[0].inlineData.data);
+    ok(chats.length === 2 && a[0] === a[1] && (await page.textContent('#reply')) === 'Me revoilà !', '503 then 200 -> same audio re-sent, answer shown (' + chats.length + ' chat calls)');
+    ok(r.seq.filter((s) => s === 'listening').length === 1 && await page.isHidden('#alert'), 'only one recording, no error alert (' + r.seq.join('>') + ')');
+  }
+  {
+    const r = await busyTurn((u) => /tts:/.test(u) ? { status: 200, json: ttsOk } : /gemini-3\.8-flash:/.test(u) ? chatBusy(503) : { status: 200, json: chatOk('Le petit modèle répond.') });
+    const main = r.seen.filter((s) => /gemini-3\.8-flash:/.test(s.u)).length, fb = r.seen.filter((s) => /gemini-3\.5-flash-lite:/.test(s.u)).length;
+    ok(main === 4 && fb === 1 && (await page.textContent('#reply')) === 'Le petit modèle répond.', '503 on main model (1+3 tries) -> gemini-3.5-flash-lite answers');
+  }
+  {
+    const t0 = Date.now();
+    const r = await busyTurn((u) => chatBusy(503));
+    const secs = (Date.now() - t0) / 1000;
+    ok(await page.getAttribute('#alert', 'data-kind') === 'busy' && (await page.textContent('#alert-text')) === FR.errBusy, 'all busy -> kid message "' + (await page.textContent('#alert-text')) + '"');
+    ok(r.seen.some((s) => /gemini-3\.5-flash-lite:/.test(s.u)) && r.seen.length <= 6, 'all busy: fallback tried, ' + r.seen.length + ' calls in ' + secs.toFixed(1) + ' s');
+    await page.waitForTimeout(1200);
+    const lid = await page.evaluate(() => window.flashduck.face.debug());
+    ok(lid.lidUp < 0.05 && lid.lidLo < 0.05, 'eye open on kid message');
+    await page.screenshot({ path: SHOTS2 + '800x1280-error-busy.png' });
+    await page.click('#alert-ok');
+  }
+  {
+    const times = [];
+    const r = await busyTurn((u, n) => { if (/tts:/.test(u)) return { status: 200, json: ttsOk }; times.push(Date.now()); return n === 1 ? { status: 429, json: { error: { code: 429, status: 'RESOURCE_EXHAUSTED', details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '2s' }] } } } : { status: 200, json: chatOk('Après la pause.') }; });
+    const gap = times.length >= 2 ? times[1] - times[0] : 0;
+    ok((await page.textContent('#reply')) === 'Après la pause.' && gap >= 1900, '429 with retryDelay 2s -> waited ' + gap + ' ms, then answered');
+  }
+  {
+    const r = await busyTurn((u) => /tts:/.test(u) ? chatBusy(503) : { status: 200, json: chatOk('Voix de secours.') });
+    const ttsCalls = r.seen.filter((s) => /tts:/.test(s.u)).length;
+    ok((await page.textContent('#reply')) === 'Voix de secours.' && ttsCalls === 3 && r.seq.slice(-3).join('>') === 'thinking>talking>idle' && await page.isHidden('#alert'), 'TTS 503 x3 -> device voice, no error (' + ttsCalls + ' TTS calls)');
   }
   ok(!pageLog.some((t) => t.includes(FAKE)) && !(await page.content()).includes(FAKE), 'key never in console or DOM, even on errors');
   ok(pageLog.some((t) => /\[Flashduck\] Gemini .* HTTP 404/.test(t)) && !pageLog.some((t) => /generativelanguage/.test(t)), 'console.debug logs the status code only (no URL)');
@@ -254,7 +316,7 @@ async function withGoogle(page, chat, tts) {
   if (kind === 'slow') {
     ok((await page.textContent('#alert-text')) === FR.errSlow, 'Gemini hangs -> "trop lent" after the 30 s timeout');
     ok(heads[0] === FAKE, 'pasted key with space/newline/zero-width char is cleaned before use');
-    await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.1.1/' + (LIVE ? 'live-' : '') + '412x915-error-slow.png' });
+    await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.1.3/' + (LIVE ? 'live-' : '') + '412x915-error-slow.png' });
   } else console.log('  slow test skipped: fake mic heard nothing (' + kind + ')');
   await ctx.close();
 }
@@ -267,7 +329,7 @@ async function withGoogle(page, chat, tts) {
   await page.waitForTimeout(1200);
   const eye = await page.evaluate(() => window.flashduck.face.debug());
   ok(eye.lidUp < 0.02 && eye.lidLo < 0.02, 'idle eye fully open (lids ' + eye.lidUp.toFixed(2) + '/' + eye.lidLo.toFixed(2) + ')');
-  await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.1.1/' + (LIVE ? 'live-' : '') + '412x915-no-key-eye-open.png' });
+  await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.1.3/' + (LIVE ? 'live-' : '') + '412x915-no-key-eye-open.png' });
   await page.click('#alert-settings');
   ok(await page.evaluate(() => document.getElementById('settings').open), 'no-key alert opens settings');
   await ctx.close();
@@ -397,7 +459,6 @@ const DANCE_INIT = ({ deny }) => {
     return dst.stream;
   };
 };
-const SHOTS2 = '/workspace/qa/flashduck-gemini/v1.1.1/' + (LIVE ? 'live-' : '');
 fs.mkdirSync('/workspace/qa/flashduck-gemini/v1.1.0', { recursive: true });
 const danceGum = (page) => page.evaluate(() => window.__gum.filter((x) => x === 'dance').length);
 const tracksEnded = (page) => page.evaluate(() => window.__danceTracks.length > 0 && window.__danceTracks.every((t) => t.readyState === 'ended'));

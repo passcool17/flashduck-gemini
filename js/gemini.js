@@ -2,9 +2,12 @@
 // The API key goes only in the x-goog-api-key header to generativelanguage.googleapis.com, never in a URL.
 export const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
 export const CHAT_MODEL = 'gemini-3.8-flash';
-// If Google retires the first id (404), the next one is tried once.
-export const CHAT_FALLBACKS = ['gemini-3.6-flash'];
+// Lighter stable model on the free tier (audio input, thinking levels incl. low), used when the main one is
+// overloaded after its retries, or retired (404). Source: ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite
+export const CHAT_FALLBACKS = ['gemini-3.5-flash-lite'];
 export const CHAT_TIMEOUT_MS = 30000, TTS_TIMEOUT_MS = 25000;
+// Overload (503/500/502/504, short 429): retry the same request with backoff + jitter, then the lighter model.
+export const RETRY = { main: [1000, 2500, 5000], fallback: [1500], tts: [1000, 2500], noNewTryAfterMs: 20000, ttsNoNewTryAfterMs: 8000, maxRetryAfterMs: 6000 };
 export const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 export const TTS_VOICE = 'Puck';
 
@@ -28,7 +31,58 @@ export const SYSTEM = [
 export function cleanKey(k) { return String(k || '').replace(/[^\x21-\x7e]/g, ''); }
 
 export class GeminiError extends Error {
-  constructor(kind, status) { super(kind); this.kind = kind; this.status = status; }
+  constructor(kind, status, retryAfterMs = 0) { super(kind); this.kind = kind; this.status = status; this.retryAfterMs = retryAfterMs; }
+}
+// Busy, not broken: worth trying again soon.
+export const isBusy = (e) => e instanceof GeminiError && ([500, 502, 503, 504].includes(e.status) || (e.status === 429 && e.retryAfterMs > 0 && e.retryAfterMs <= RETRY.maxRetryAfterMs));
+// Retry-After header (when readable) or Google's RetryInfo "retryDelay": "3s" in the error body.
+function retryAfterOf(res, text) {
+  const h = Number(res.headers.get('retry-after'));
+  if (h > 0) return h * 1000;
+  const m = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(text);
+  return m ? Math.round(Number(m[1]) * 1000) : 0;
+}
+function sleep(ms, signal) {
+  return new Promise((ok, ko) => {
+    if (signal?.aborted) return ko(new DOMException('aborted', 'AbortError'));
+    const id = setTimeout(() => { signal?.removeEventListener('abort', stop); ok(); }, ms);
+    const stop = () => { clearTimeout(id); ko(new DOMException('aborted', 'AbortError')); };
+    signal?.addEventListener('abort', stop, { once: true });
+  });
+}
+const jitter = (ms) => Math.round(ms * (0.8 + Math.random() * 0.4));
+// Runs models in order; each gets its retry delays while the time budget lasts. Same request body every time.
+async function withRetries(models, call, { signal, noNewTryAfterMs, onRetry }) {
+  const t0 = Date.now();
+  let last;
+  for (let mi = 0; mi < models.length; mi++) {
+    const { model, delays } = models[mi];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const out = await call(model);
+        console.debug('[Flashduck] Gemini answered with', model, attempt ? '(after ' + attempt + ' retries)' : '');
+        return out;
+      } catch (e) {
+        if (e.name === 'AbortError') throw e;
+        last = e;
+        const busy = isBusy(e), gone = e instanceof GeminiError && e.kind === 'model';
+        if (!busy && !gone) throw e;
+        if (gone || attempt >= delays.length) break;   // next model
+        const wait = Math.min(RETRY.maxRetryAfterMs, Math.max(jitter(delays[attempt]), e.retryAfterMs || 0));
+        if (Date.now() - t0 + wait > noNewTryAfterMs) break;
+        console.debug('[Flashduck] Gemini', model, 'busy (HTTP ' + e.status + '), retry in', wait, 'ms');
+        onRetry?.({ model, attempt: attempt + 1, wait, status: e.status });
+        await sleep(wait, signal);
+      }
+    }
+    if (mi + 1 < models.length) {
+      if (Date.now() - t0 > noNewTryAfterMs) break;
+      console.debug('[Flashduck] Gemini switching to', models[mi + 1].model);
+      onRetry?.({ model: models[mi + 1].model, attempt: 0, wait: 0, status: last?.status, fallback: true });
+    }
+  }
+  if (isBusy(last)) throw new GeminiError('busy', last.status);
+  throw last;
 }
 
 export function buildChatBody(audioB64, history) {
@@ -91,7 +145,7 @@ async function post(model, key, body, signal, timeoutMs) {
       try { text = await res.text(); } catch { /* ignore */ }
       const kind = classify(res.status, text);
       console.debug('[Flashduck] Gemini', model, 'HTTP', res.status, reasonOf(text) || kind);   // status only: no key, no URL
-      throw new GeminiError(kind, res.status);
+      throw new GeminiError(kind, res.status, retryAfterOf(res, text));
     }
     return await res.json();
   } catch (e) {
@@ -121,16 +175,15 @@ export function parseChat(json) {
 export function realTransport() {
   return {
     mock: false,
-    async ask(key, wavB64, history, signal) {
+    // The recorded audio is built into one body once and reused for every retry and the fallback model.
+    async ask(key, wavB64, history, signal, onRetry) {
       const body = buildChatBody(wavB64, history);
-      for (const model of [CHAT_MODEL, ...CHAT_FALLBACKS]) {
-        try { return parseChat(await post(model, key, body, signal, CHAT_TIMEOUT_MS)); } catch (e) {
-          if (!(e instanceof GeminiError && e.kind === 'model') || model === CHAT_FALLBACKS.at(-1)) throw e;
-        }
-      }
+      const models = [{ model: CHAT_MODEL, delays: RETRY.main }, ...CHAT_FALLBACKS.map((m) => ({ model: m, delays: RETRY.fallback }))];
+      return parseChat(await withRetries(models, (m) => post(m, key, body, signal, CHAT_TIMEOUT_MS), { signal, noNewTryAfterMs: RETRY.noNewTryAfterMs, onRetry }));
     },
+    // Voice: short retries only; if still busy the app reads the answer with the device voice.
     async speak(key, text, signal) {
-      const json = await post(TTS_MODEL, key, buildTtsBody(text), signal, TTS_TIMEOUT_MS);
+      const json = await withRetries([{ model: TTS_MODEL, delays: RETRY.tts }], (m) => post(m, key, buildTtsBody(text), signal, TTS_TIMEOUT_MS), { signal, noNewTryAfterMs: RETRY.ttsNoNewTryAfterMs });
       const part = (json?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
       if (!part) throw new GeminiError('server');
       return { b64: part.inlineData.data, mimeType: part.inlineData.mimeType || 'audio/wav' };

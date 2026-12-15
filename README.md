@@ -5,8 +5,15 @@ Talk to Gemini by voice, on a tablet, with an animated robot-duck face. Made for
 - **Link:** https://passcool17.github.io/flashduck-gemini/
 - **Test mode (no key, no Gemini):** https://passcool17.github.io/flashduck-gemini/?mock=1
 - **English UI:** add `?lang=en` (French is the default).
-- **Version:** 1.1.2 (Dec 15, 2026)
+- **Version:** 1.1.3 (Dec 15, 2026)
 - **Status:** v1 published. Tested with fake Gemini answers only; a real conversation with a real key is **not tested yet**.
+
+## What's new in 1.1.3
+- **Gemini busy (503/500/502/504) no longer stops the turn.** The same recorded WAV is re-sent (the child does not speak again): main model up to 3 retries (~1 s, 2.5 s, 5 s, ±20 % jitter), then the lighter model (1 + 1 retry). Status shows « Gemini est occupé, je réessaie… » with the duck thinking. No new try starts after ~20 s; each request still has its 30 s timeout.
+- **429:** retried only when Google gives a short wait (Retry-After or `retryDelay` ≤ 6 s in the error body, since Retry-After is not readable cross-origin); otherwise the quota message at once: « Flashduck a beaucoup parlé aujourd’hui : la limite gratuite de Gemini est atteinte. Réessaie plus tard. »
+- **Model chain:** chat `gemini-3.8-flash` → `gemini-3.5-flash-lite` (stable, free tier, audio in; source ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite). TTS `gemini-3.8-flash-lite-tts` (2 retries) → device voice (speechSynthesis fr-CA). `console.debug` says which model answered (never the key).
+- **All busy:** kid message « Le canard est fatigué, Gemini a trop de monde. Réessaie dans une minute ! » with OK; the eye stays open.
+- **Dance: speech rejection.** QA's loud speech WAV (150 Hz voice fundamental) gave 32 beats/16 s on 1.1.2; my lab speech had almost no energy under 170 Hz, so it never tested this. New check: bass flux must be ≥ 3× the low-mid flux (180–600 Hz, where voice harmonics sit). QA WAVs now: speech-loud 0, bass100-120bpm 31 (~120 BPM), bass60-90bpm 24 (90 BPM), music-120bpm 31 (~120 BPM), noiseburst 6, roomnoise/high3k/speech-220 0. Runner copy: `tests/beat-wav.mjs <wav>`.
 
 ## What's new in 1.1.2
 - Dance bass band narrowed to 30-140 Hz (voices with a low pitch leaked into 140-170 Hz). Beat lab 16 s: speech 6-7 beats (was 38 in 1.1.0), music 31 at 118 BPM.

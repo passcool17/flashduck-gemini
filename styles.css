@@ -107,6 +107,17 @@ input[type="password"], select { min-height: 48px; width: 100%; font-size: 16px;
 .version { text-align: center; }
 
 /* tablet landscape: face left, conversation right */
+/* Tablet portrait (e.g. 800x1280): use the height: wider duck, roomier text and button. */
+@media (orientation: portrait) and (min-width: 700px) and (min-height: 1000px) {
+  .face-wrap { max-width: none; }
+  #face { width: min(100%, calc((100dvh - 400px) * 4 / 3)); }
+  .status { font-size: 1.25rem; }
+  .bubble { max-width: 46rem; padding: 16px 20px; }
+  .heard { font-size: 1.05rem; }
+  .reply { font-size: 1.45rem; }
+  .talk { width: 184px; font-size: 1.25rem; }
+  .talk .ico { width: 46px; height: 46px; }
+}
 @media (orientation: landscape) and (min-width: 900px) {
   .app { grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top top" "stage controls"; }
   .controls { justify-content: center; }

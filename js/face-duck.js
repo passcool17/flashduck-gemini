@@ -21,6 +21,7 @@ export const STATES = Object.keys(STYLE);
 const BLINK_CLOSE = 80, BLINK_HOLD = 35, BLINK_OPEN = 170;
 const rnd = (a, b) => a + Math.random() * (b - a);
 
+const VIEW = { x: 34, y: 22, w: 332, h: 249 };
 function roundedHead(ctx, x, y, w, h, rTop, rBot) {
   ctx.beginPath();
   ctx.moveTo(x + rBot, y + h);
@@ -96,8 +97,9 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
     beak += (want - beak) * (reducedMotion ? 1 : (want > beak ? 0.55 : 0.3));
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
-    const s = Math.min(cw / 400, ch / 300);
-    ctx.setTransform(s, 0, 0, s, (cw - 400 * s) / 2, (ch - 300 * s) / 2);
+    // View box tight around the duck (head, cheeks, jaw wide open) so it fills the canvas: 332x249, 4:3.
+    const s = Math.min(cw / VIEW.w, ch / VIEW.h);
+    ctx.setTransform(s, 0, 0, s, (cw - VIEW.w * s) / 2 - VIEW.x * s, (ch - VIEW.h * s) / 2 - VIEW.y * s);
     const bob = reducedMotion ? 0 : (state === 'talking' ? -beak * 2 : Math.sin(now / 1400) * 1.2);
     const open = beak * 34;
     const HX = 50, HY = 36 + bob, HW = 300, HH = 162;
@@ -121,9 +123,10 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
     ctx.fillStyle = C.orangeDark; ctx.fillRect(HX + 8, HY + HH - 12, HW - 16, 2);
 
     // side cheeks of the lower beak (XGO-Duck photos): orange lobes on both sides of the head with the hinge screw.
-    // The jaw pivots on that screw, so the cheeks stay put while the front of the beak drops.
+    // They are part of the lower jaw and pivot on that screw: the top stays at the hinge, the lower part follows
+    // the jaw down, so no gap opens at the sides when the beak is wide open.
     for (const side of [-1, 1]) {
-      const edge = side < 0 ? HX - 3 : HX + HW + 3, inner = edge - side * 24, top = HY + HH - 64, base = HY + HH + 6;
+      const edge = side < 0 ? HX - 3 : HX + HW + 3, inner = edge - side * 24, top = HY + HH - 64, base = jawY + 26;
       const cg = ctx.createLinearGradient(edge, 0, inner, 0);
       cg.addColorStop(0, C.orangeDark); cg.addColorStop(0.55, C.orange); cg.addColorStop(1, C.orangeLight);
       ctx.beginPath();

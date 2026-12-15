@@ -36,11 +36,21 @@ async function open(vp, { query = '?mock=1', key = null, reduced = false, expect
 }
 const states = (page) => page.evaluate(() => window.__ev.filter((e) => e.changed).map((e) => e.state));
 async function converse(page, shot) {
-  await page.click('#talk');
-  await page.waitForFunction(() => window.flashduck.state === 'listening', null, { timeout: 5000 });
-  await page.waitForTimeout(1600);
-  await page.evaluate(() => { if (window.flashduck.state === 'listening') document.getElementById('talk').click(); });
-  await page.waitForFunction(() => window.flashduck.state === 'talking', null, { timeout: 10000 }).catch(async (e) => { console.log('converse stuck:', await page.evaluate(() => window.flashduck.state + ' ' + document.getElementById('alert-text')?.textContent), consoleIssues.slice(-3)); throw e; });
+  // Chrome's fake mic is a periodic beep; now and then the voice detector hears nothing ("stNotHeard").
+  // That is a harness artefact, not an app bug, so retry the take up to 3 times.
+  for (let take = 1; ; take++) {
+    await page.evaluate(() => { window.__take = window.__ev.length; });
+    await page.click('#talk');
+    await page.waitForFunction(() => window.flashduck.state === 'listening', null, { timeout: 5000 });
+    await page.waitForTimeout(1600);
+    await page.evaluate(() => { if (window.flashduck.state === 'listening') document.getElementById('talk').click(); });
+    const got = await page.waitForFunction(() => window.flashduck.state === 'talking' || (window.flashduck.state === 'idle' && window.__ev.slice(window.__take).some((e) => e.changed && e.state === 'idle')) ? window.flashduck.state : false, null, { timeout: 10000 }).then((h) => h.jsonValue()).catch(() => 'timeout');
+    if (got === 'talking') break;
+    const why = await page.evaluate(() => window.flashduck.state + ' / ' + document.getElementById('status').textContent);
+    if (take >= 3) throw new Error('converse stuck after 3 takes: ' + why);
+    console.log('  retry take ' + (take + 1) + ' (' + why + ')');
+    await page.waitForTimeout(400);
+  }
   const samples = [];
   for (let i = 0; i < 14; i++) { await page.waitForTimeout(90); samples.push(await page.evaluate(() => window.flashduck.face.debug().beak)); if (i === 6 && shot) await page.screenshot({ path: shot }); }
   await page.waitForFunction(() => window.flashduck.state === 'idle', null, { timeout: 12000 });

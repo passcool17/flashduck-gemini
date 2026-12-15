@@ -24,3 +24,8 @@ Go: Pascal Dec 14 2026 21:09 (app), 21:11 (character = XGO-Duck), 21:15 (fully s
 ## 1.0.1 (Dec 14, 2026, ~21:55 Toronto)
 - QA reserve fixes: manifest id "/flashduck-gemini/"; offline checked before key; offline message shown once (banner pulses); lower-beak orange side cheeks with hinge screw; EN "You said:".
 - Local e2e: PASS 98 / FAIL 0 (one earlier run timed out once in the reduced-motion conversation; rerun clean).
+
+## 1.0.2 (Dec 14, 2026, ~22:50 Toronto)
+- Cheeks follow the jaw (no side gap wide open); tighter view box (duck ~1.2x bigger); tablet portrait layout.
+- New tests/shots.mjs: idle + talking wide open at 412x915, 800x1280, 1280x800, 1440x900, pixel check that the cheeks cover the side gap, no h-scroll, nothing cut, targets >= 44 px.
+- PHASE2.md plan written (no build, no registration, no purchase).

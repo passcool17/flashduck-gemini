@@ -38,3 +38,4 @@ Go: Pascal Dec 14 2026 21:09 (app), 21:11 (character = XGO-Duck), 21:15 (fully s
 - Pascal's phone bug: catch-all "Gemini ne répond pas" replaced by one message per cause; key cleaning; 30 s / 25 s timeouts; 404 fallback model; temperature removed.
 - Idle eye open (idle lids 0).
 - QA 1.1.0 reserves: noise gate + bass/mid flux ratio (beat lab 16 s: pulse120 29-31, pulse90 22-24, music 28-31, noise 0.002 0, noise 0.01 0, speech 38 -> 10-12, 3 kHz clicks 29 -> 0); pagehide stops the mic.
+- 1.1.2: bass band 30-140 Hz (speech 6-7 beats / 16 s), version bump so 1.1.1 caches update.

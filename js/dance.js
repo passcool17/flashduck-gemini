@@ -6,7 +6,7 @@
 //  1) beats the recent average by k standard deviations (adaptive threshold),
 //  2) is loud enough: bass peak above an absolute floor and well above the room's own noise floor (gate),
 //  3) is mostly bass: bass flux clearly larger than mid flux (300-5000 Hz), so voices, claps and clicks don't count.
-export function createBeatDetector({ binHz, lowHz = [30, 170], midHz = [300, 5000], minGapMs = 280, histLen = 45, k = 1.4,
+export function createBeatDetector({ binHz, lowHz = [30, 140], midHz = [300, 5000], minGapMs = 280, histLen = 45, k = 1.4,
   absFloorDb = -58, aboveFloorDb = 12, bassOverMid = 2 } = {}) {
   const a = Math.max(1, Math.floor(lowHz[0] / binHz)), b = Math.max(a + 1, Math.ceil(lowHz[1] / binHz));
   const ma = Math.floor(midHz[0] / binHz), mb = Math.ceil(midHz[1] / binHz);

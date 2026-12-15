@@ -5,7 +5,7 @@ import { realTransport, mockTransport, GeminiError, cleanKey } from './gemini.js
 import { startRecorder, playAudio, speakDevice, audioCtx, MicError } from './audio.js';
 import { createDance } from './dance.js';
 
-export const VERSION = '1.1.1';
+export const VERSION = '1.1.2';
 const params = new URLSearchParams(location.search);
 const MOCK = params.get('mock') === '1';
 const K_KEY = 'flashduck.key', K_VOICE = 'flashduck.voice', K_KEEP = 'flashduck.keepHistory', K_HIST = 'flashduck.history', K_HF = 'flashduck.handsFree';

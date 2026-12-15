@@ -5,8 +5,12 @@ Talk to Gemini by voice, on a tablet, with an animated robot-duck face. Made for
 - **Link:** https://passcool17.github.io/flashduck-gemini/
 - **Test mode (no key, no Gemini):** https://passcool17.github.io/flashduck-gemini/?mock=1
 - **English UI:** add `?lang=en` (French is the default).
-- **Version:** 1.1.1 (Dec 15, 2026)
+- **Version:** 1.1.2 (Dec 15, 2026)
 - **Status:** v1 published. Tested with fake Gemini answers only; a real conversation with a real key is **not tested yet**.
+
+## What's new in 1.1.2
+- Dance bass band narrowed to 30-140 Hz (voices with a low pitch leaked into 140-170 Hz). Beat lab 16 s: speech 6-7 beats (was 38 in 1.1.0), music 31 at 118 BPM.
+- Same fixes as 1.1.1 below; bumped so phones that already took 1.1.1 get the new detector.
 
 ## What's new in 1.1.1
 - Clear Gemini errors (the old catch-all « Gemini ne répond pas » is gone): key missing, key refused (400 API_KEY_INVALID / 401 / 403), model not found (404), quota (429), too slow (30 s timeout), can't reach Gemini (network), « Erreur Gemini (code N) » otherwise, « Gemini a refusé la demande (code 400) » for a bad request. Only the status code goes to console.debug, never the key or URL.

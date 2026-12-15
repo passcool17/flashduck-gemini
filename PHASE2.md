@@ -14,6 +14,7 @@ Written Dec 14, 2026 for Flashduck 1.0.2. This is a plan only. Nothing from it i
 ## a) Music dance: the duck dances while the "Cuisine" speaker plays music
 
 ### Option A0: listen with the phone's mic (no server), $0
+**DONE in 1.1.0 (Dec 15, 2026, Pascal's go 08:02).** See the README "What's new in 1.1.0". Tested with a generated 120 BPM bass pulse; not yet with real music on a real tablet.
 The app hears the music in the room and finds the beat with an AnalyserNode (bass energy + onset detection, local only, no network).
 - Pros: no mini PC, no network setup, works with any speaker.
 - Cons:

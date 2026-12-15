@@ -3,8 +3,9 @@ import { T, LANG } from './strings.js';
 import { createFace } from './face-duck.js';
 import { realTransport, mockTransport, GeminiError } from './gemini.js';
 import { startRecorder, playAudio, speakDevice, audioCtx, MicError } from './audio.js';
+import { createDance } from './dance.js';
 
-export const VERSION = '1.0.2';
+export const VERSION = '1.1.0';
 const params = new URLSearchParams(location.search);
 const MOCK = params.get('mock') === '1';
 const K_KEY = 'flashduck.key', K_VOICE = 'flashduck.voice', K_KEEP = 'flashduck.keepHistory', K_HIST = 'flashduck.history', K_HF = 'flashduck.handsFree';
@@ -38,7 +39,7 @@ function setState(s) {
   $('talk').setAttribute('aria-pressed', s === 'idle' ? 'false' : 'true');
   $('talk-hint').textContent = { idle: T.talkHintIdle, listening: T.talkHintListening, thinking: T.talkHintThinking, talking: T.talkHintTalking }[s];
   setStatus({ idle: T.stIdle, listening: T.stListening, thinking: T.stThinking, talking: T.stTalking }[s]);
-  if (s === 'idle') scheduleWakeRelease(); else keepAwake();
+  if (s === 'idle') { scheduleWakeRelease(); resumeDanceSoon(); } else keepAwake();
   emit(true);
 }
 function setLevel(v) {
@@ -92,7 +93,7 @@ async function keepAwake() {
 }
 function scheduleWakeRelease() {
   clearTimeout(wakeTimer);
-  wakeTimer = setTimeout(() => { if (state === 'idle' && !handsFree()) { wake?.release(); wake = null; } }, 30000);
+  wakeTimer = setTimeout(() => { if (state === 'idle' && !handsFree() && !dance.on) { wake?.release(); wake = null; } }, 30000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state !== 'idle') keepAwake(); });
 
@@ -106,6 +107,7 @@ async function startListening() {
   hideAlert();
   if (navigator.onLine === false) { showAlert('offline'); return; }
   if (!getKey() && !MOCK) { showAlert('noKey'); return; }
+  pauseDance();   // Talk needs the mic: the dance listener lets go of it first
   audioCtx();
   const my = ++run;
   try {
@@ -179,6 +181,48 @@ $('talk').addEventListener('click', () => {
 // ---------- hands-free ----------
 $('handsfree').checked = localStorage.getItem(K_HF) === '1';
 $('handsfree').addEventListener('change', () => { localStorage.setItem(K_HF, handsFree() ? '1' : '0'); buzz(); });
+
+// ---------- dance mode (phase 2, option A0) ----------
+// The mic only feeds an AnalyserNode on this device to find the beat. Nothing is recorded, stored or sent.
+// Always OFF at start, so the mic is only asked for after a tap on the switch.
+let danceStarting = false, lastDanceText = 0;
+const dance = createDance({
+  onFrame: (r) => {
+    face.setDanceLevel(r.level);
+    const now = performance.now();
+    if (state !== 'idle' || now - lastDanceText < 1000) return;
+    lastDanceText = now;
+    setStatus(r.sinceBeat < 2500 ? (r.bpm ? T.stDanceBpm.replace('{bpm}', r.bpm) : T.stDanceGo) : T.stDanceWait);
+  },
+  onBeat: (r) => { if (state === 'idle') face.beat(Math.min(1, 0.4 + r.level)); },
+});
+const danceWanted = () => $('dance').checked;
+async function startDance() {
+  if (dance.on || danceStarting || state !== 'idle' || document.hidden) return;
+  danceStarting = true;
+  try { await dance.start(); } catch (e) {
+    danceStarting = false; $('dance').checked = false; face.setDance(false); showAlert(e.kind || 'audio'); return;
+  }
+  danceStarting = false;
+  if (state !== 'idle' || !danceWanted() || document.hidden) { dance.stop(); return; }
+  face.setDance(true); lastDanceText = 0; setStatus(T.stDanceWait); keepAwake();
+}
+function pauseDance() { if (dance.on) dance.stop(); face.setDance(false); }
+function resumeDanceSoon() {
+  // after a conversation: back to dancing, unless hands-free already started listening again
+  setTimeout(() => { if (danceWanted() && state === 'idle' && !rec) startDance(); }, 700);
+}
+$('dance').checked = false;
+$('dance').addEventListener('change', () => {
+  buzz(); hideAlert();
+  if (danceWanted()) startDance();
+  else { pauseDance(); if (state === 'idle') { setStatus(T.stIdle); scheduleWakeRelease(); } }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pauseDance();
+  else if (danceWanted() && state === 'idle') startDance();
+});
+window.flashduck.dance = { get on() { return dance.on; }, get wanted() { return danceWanted(); } };
 
 // ---------- local history (optional) ----------
 function saveHistory(heard, reply) {

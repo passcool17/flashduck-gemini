@@ -71,6 +71,9 @@ body[data-state="talking"] .talk { --c: var(--talking); color: #2a0a02; }
 .switch input:checked + .switch-track { background: var(--orange); }
 .switch input:checked + .switch-track::after { transform: translateX(22px); }
 .switch input:focus-visible + .switch-track { outline: 3px solid var(--orange-soft); outline-offset: 3px; }
+.controls .switch { width: min(100%, 25rem); }
+.switch-title { display: inline-flex; align-items: center; gap: 6px; }
+.switch-title .ico { width: 1.05em; height: 1.05em; color: var(--orange-soft); }
 .switch small { display: block; color: var(--ink-3); font-size: 0.85rem; }
 
 .alert { width: 100%; max-width: 40rem; display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: start; padding: 12px 14px; border-radius: var(--r); background: #2b1714; border: 1px solid #6a2e26; color: #ffd9d2; }

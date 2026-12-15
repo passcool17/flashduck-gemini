@@ -5,8 +5,15 @@ Talk to Gemini by voice, on a tablet, with an animated robot-duck face. Made for
 - **Link:** https://passcool17.github.io/flashduck-gemini/
 - **Test mode (no key, no Gemini):** https://passcool17.github.io/flashduck-gemini/?mock=1
 - **English UI:** add `?lang=en` (French is the default).
-- **Version:** 1.0.2 (Dec 14, 2026)
+- **Version:** 1.1.0 (Dec 15, 2026)
 - **Status:** v1 published. Tested with fake Gemini answers only; a real conversation with a real key is **not tested yet**.
+
+## What's new in 1.1.0: Dance mode (phase 2, option A0)
+- New "Dance mode" switch (OFF at every start). The mic is asked for only when you turn it on.
+- The duck hops, sways and taps its beak on each beat; bigger moves when the music is louder; slow sway when no beat is heard for 2 s. Reduced motion: small hop only, no lean.
+- Beat detection is 100% on the device (Web Audio AnalyserNode). Nothing is recorded, stored or sent, and dance mode makes no network request.
+- The mic is released when you turn it off, when the app goes to the background, and while you Talk (dancing comes back after the answer). Mic blocked: clear message, switch goes back off.
+- How it works: each frame, the bass band (30-170 Hz) is compared with the previous frame (spectral flux); a beat is a jump above the recent average + 1.4 standard deviations, at most one per 280 ms. The tempo is the median gap between the last beats, folded into 70-180 BPM.
 
 ## What's new in 1.0.2
 - Lower beak: the side cheeks are part of the jaw and pivot on the hinge screw, so no dark gap at the sides when the beak is wide open.

@@ -43,6 +43,8 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
   let levelIn = 0, beak = 0, raf = 0, frame = 0, alive = true;
   let gx = 0, gy = 0, tx = 0, ty = 0, nextMove = 0, nextBlink = performance.now() + 2000, blinkAt = -1, dbl = false, scanRight = false;
   let dpr = 1, cw = 0, ch = 0;
+  // dance mode: hop = beat impulse (decays), sway = side-to-side lean, alternating on each beat
+  let danceOn = false, hop = 0, sway = 0, swaySide = 1, danceLvl = 0, lastBeatAt = 0, beats = 0, hopTimer = 0;
 
   const ro = new ResizeObserver(() => resize());
   ro.observe(canvas);
@@ -61,6 +63,14 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
     nextMove = now + 250; tx = 0; ty = 0;
     nextBlink = now + rnd(target.bl[0], target.bl[1]);
     if (reducedMotion) { cur = { ...target, col: [...target.col] }; draw(now); }
+  }
+  function setDance(v) { danceOn = !!v; hop = 0; sway = 0; if (reducedMotion) draw(performance.now()); }
+  function setDanceLevel(v) { danceLvl = Math.max(0, Math.min(1, Number(v) || 0)); }
+  function beat(strength = 1) {
+    if (!danceOn) return;
+    lastBeatAt = performance.now(); beats++; swaySide = -swaySide;
+    hop = Math.min(1, 0.6 + 0.4 * strength);
+    if (reducedMotion) { draw(lastBeatAt); clearTimeout(hopTimer); hopTimer = setTimeout(() => { hop = 0; draw(performance.now()); }, 140); }
   }
   function setLevel(v) { levelIn = Math.max(0, Math.min(1, Number(v) || 0)); if (reducedMotion) draw(performance.now()); }
 
@@ -93,14 +103,28 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
 
   function draw(now) {
     const blink = reducedMotion ? 0 : update(now);
-    const want = state === 'talking' ? levelIn : 0;
+    let rot = 0, dBob = 0;
+    if (danceOn && state === 'idle') {
+      const since = now - lastBeatAt;
+      if (reducedMotion) { dBob = -hop * 2; }   // gentle: a small hop on the beat, no lean
+      else {
+        hop *= 0.86;
+        const amp = 0.45 + 0.55 * danceLvl;
+        const lean = since < 2000 ? swaySide * amp : Math.sin(now / 700) * 0.35;   // no beat for 2 s: slow idle sway
+        sway += (lean - sway) * 0.18;
+        rot = sway * 3 * Math.PI / 180;
+        dBob = -hop * (4 + 4 * danceLvl);
+      }
+    }
+    const want = state === 'talking' ? levelIn : (danceOn && state === 'idle' ? hop * 0.45 : 0);
     beak += (want - beak) * (reducedMotion ? 1 : (want > beak ? 0.55 : 0.3));
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
     // View box tight around the duck (head, cheeks, jaw wide open) so it fills the canvas: 332x249, 4:3.
     const s = Math.min(cw / VIEW.w, ch / VIEW.h);
     ctx.setTransform(s, 0, 0, s, (cw - VIEW.w * s) / 2 - VIEW.x * s, (ch - VIEW.h * s) / 2 - VIEW.y * s);
-    const bob = reducedMotion ? 0 : (state === 'talking' ? -beak * 2 : Math.sin(now / 1400) * 1.2);
+    const bob = dBob + (reducedMotion ? 0 : (state === 'talking' ? -beak * 2 : danceOn ? 0 : Math.sin(now / 1400) * 1.2));
+    if (rot) { ctx.translate(200, 252); ctx.rotate(rot); ctx.translate(-200, -252); }
     const open = beak * 34;
     const HX = 50, HY = 36 + bob, HW = 300, HH = 162;
     const col = 'rgb(' + cur.col.map((c) => Math.round(c)).join(',') + ')';
@@ -196,8 +220,8 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
   document.addEventListener('visibilitychange', onVis);
 
   return {
-    setState, setLevel,
-    debug: () => ({ state, beak, frame, level: levelIn }),
+    setState, setLevel, setDance, setDanceLevel, beat,
+    debug: () => ({ state, beak, frame, level: levelIn, dance: danceOn, beats, hop, sway }),
     destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('visibilitychange', onVis); },
   };
 }

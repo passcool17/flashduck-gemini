@@ -29,3 +29,7 @@ Go: Pascal Dec 14 2026 21:09 (app), 21:11 (character = XGO-Duck), 21:15 (fully s
 - Cheeks follow the jaw (no side gap wide open); tighter view box (duck ~1.2x bigger); tablet portrait layout.
 - New tests/shots.mjs: idle + talking wide open at 412x915, 800x1280, 1280x800, 1440x900, pixel check that the cheeks cover the side gap, no h-scroll, nothing cut, targets >= 44 px.
 - PHASE2.md plan written (no build, no registration, no purchase).
+
+## 1.1.0 (Dec 15, 2026, Toronto morning)
+- Dance mode (phase 2 A0): js/dance.js (local beat detector + mic controller), face hop/sway/beak on beats, switch OFF by default, mic only after the tap, released on off / hidden / Talk.
+- e2e section F: fake 120 BPM bass pulse injected as the dance mic; checks no mic before toggle, beats + BPM, sway, no network while dancing, Talk pauses and resumes, hidden stops tracks, toggle off stops tracks, denied message, reduced motion, English labels.

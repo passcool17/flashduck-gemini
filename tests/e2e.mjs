@@ -21,9 +21,10 @@ let pass = 0, fail = 0; const failures = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; failures.push(msg); console.log('  FAIL ' + msg); } };
 const consoleIssues = [];
 
-async function open(vp, { query = '?mock=1', key = null, reduced = false, expect = [] , sw = true } = {}) {
+async function open(vp, { query = '?mock=1', key = null, reduced = false, expect = [] , sw = true, init = null, initArg = null } = {}) {
   const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1, hasTouch: true, locale: 'fr-CA', reducedMotion: reduced ? 'reduce' : 'no-preference', serviceWorkers: sw ? 'allow' : 'block' });
   if (key) await ctx.addInitScript((k) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('flashduck.key', k); sessionStorage.setItem('seeded', '1'); } }, key);
+  if (init) await ctx.addInitScript(init, initArg);
   await ctx.addInitScript(() => { window.__ev = []; addEventListener('stateChanged', (e) => window.__ev.push(e.detail)); });
   const page = await ctx.newPage();
   const reqs = [];
@@ -77,6 +78,8 @@ for (const vp of [{ width: 800, height: 1280 }, { width: 1280, height: 800 }, { 
   await page.screenshot({ path: SHOTS + tag + '-idle.png' });
   const samples = await converse(page, SHOTS + tag + '-talking.png');
   const seq = await states(page);
+  // a retried take (fake mic heard nothing) leaves idle>listening>idle in front: drop those, the real take must be exact
+  while (seq[0] === 'idle' && seq[1] === 'listening' && seq[2] === 'idle') seq.splice(0, 2);
   const want = ['idle', 'listening', 'thinking', 'talking', 'idle'];
   ok(JSON.stringify(seq) === JSON.stringify(want), tag + ' state sequence ' + seq.join('>'));
   const distinct = new Set(samples.map((v) => v.toFixed(2))).size;
@@ -310,6 +313,100 @@ async function withGoogle(page, chat, tts) {
   await m.ctx.close();
   await page.click('#talk');
   ok((await page.textContent('#alert-text')) === EN.errNoKey, 'English no-key message');
+  await ctx.close();
+}
+
+// ---------- F. dance mode (phase 2 A0): mic only after the toggle, local beat detection, no network ----------
+// A fake "music" mic: a 60 Hz bass pulse at exactly 120 BPM, generated in the page. Talk keeps Chrome's fake mic.
+const DANCE_INIT = ({ deny }) => {
+  window.__gum = []; window.__danceTracks = [];
+  const md = navigator.mediaDevices; const orig = md.getUserMedia.bind(md);
+  md.getUserMedia = async (c) => {
+    const music = !!(c && c.audio && c.audio.echoCancellation === false);
+    window.__gum.push(music ? 'dance' : 'talk');
+    if (!music) return orig(c);
+    if (deny) throw new DOMException('Permission denied', 'NotAllowedError');
+    const ac = new AudioContext(); const osc = ac.createOscillator(); osc.frequency.value = 60;
+    const g = ac.createGain(); g.gain.value = 0.0001; osc.connect(g);
+    const dst = ac.createMediaStreamDestination(); g.connect(dst); osc.start();
+    const t0 = ac.currentTime + 0.05;
+    for (let i = 0; i < 160; i++) { const t = t0 + i * 0.5; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.9, t + 0.01); g.gain.exponentialRampToValueAtTime(0.005, t + 0.16); }
+    window.__danceTracks.push(...dst.stream.getAudioTracks());
+    return dst.stream;
+  };
+};
+const SHOTS2 = '/workspace/qa/flashduck-gemini/v1.1.0/' + (LIVE ? 'live-' : '');
+fs.mkdirSync('/workspace/qa/flashduck-gemini/v1.1.0', { recursive: true });
+const danceGum = (page) => page.evaluate(() => window.__gum.filter((x) => x === 'dance').length);
+const tracksEnded = (page) => page.evaluate(() => window.__danceTracks.length > 0 && window.__danceTracks.every((t) => t.readyState === 'ended'));
+async function shotOnBeat(page, path) {
+  await page.waitForFunction(() => window.flashduck.face.debug().hop > 0.6, null, { timeout: 4000, polling: 'raf' }).catch(() => {});
+  await page.screenshot({ path });
+}
+for (const vp of [{ width: 412, height: 915 }, { width: 800, height: 1280 }]) {
+  const tag = 'dance ' + vp.width + 'x' + vp.height;
+  const { ctx, page, reqs } = await open(vp, { init: DANCE_INIT, initArg: { deny: false } });
+  await page.waitForTimeout(1200);
+  ok(await page.evaluate(() => window.__gum.length) === 0 && !(await page.isChecked('#dance')) && !(await page.evaluate(() => window.flashduck.dance.on)), tag + ': OFF by default, no mic request before the toggle');
+  ok((await page.textContent('#dance-hint')) === FR.danceHint, tag + ': hint says nothing is recorded or sent');
+  const before = reqs.length;
+  await page.click('label:has(#dance)');
+  await page.waitForFunction(() => window.flashduck.dance.on, null, { timeout: 5000 });
+  ok(await danceGum(page) === 1, tag + ': mic asked once, after the tap');
+  const t0 = Date.now();
+  await page.waitForFunction(([pre]) => document.getElementById('status').textContent.startsWith(pre), [FR.stDanceBpm.split('{bpm}')[0]], { timeout: 10000 }).catch(() => {});
+  console.log('  ' + tag + ': BPM shown after ' + (Date.now() - t0) + ' ms');
+  await page.waitForFunction(() => window.flashduck.face.debug().beats >= 8, null, { timeout: 8000 }).catch(() => {});
+  const st = await page.textContent('#status');
+  const bpm = Number((st.match(/(\d+)/) || [])[1] || 0);
+  const d1 = await page.evaluate(() => window.flashduck.face.debug());
+  ok(d1.beats >= 8 && bpm >= 114 && bpm <= 126, tag + ': beats from a 120 BPM pulse (beats=' + d1.beats + ', bpm=' + bpm + ', "' + st + '")');
+  await page.waitForTimeout(300);
+  const sw = await page.evaluate(() => Math.abs(window.flashduck.face.debug().sway));
+  ok(sw > 0.05, tag + ': duck sways to the beat (|sway|=' + sw.toFixed(2) + ')');
+  await shotOnBeat(page, SHOTS2 + vp.width + 'x' + vp.height + '-dance.png');
+  const netDuringDance = reqs.slice(before).map((r) => r.url);
+  ok(netDuringDance.length === 0, tag + ': no network request while dancing (' + netDuringDance.slice(0, 3).join(', ') + ')');
+  if (vp.width === 412) {
+    // Talk takes the mic: dance lets go first, then comes back after the answer
+    await converse(page);
+    ok(await page.evaluate(() => window.__danceTracks[0].readyState === 'ended' && window.__gum.includes('talk')), tag + ': Talk stops the dance mic before recording');
+    await page.waitForFunction(() => window.flashduck.dance.on, null, { timeout: 5000 }).catch(() => {});
+    ok(await page.evaluate(() => window.flashduck.dance.on) && await danceGum(page) === 2, tag + ': dance resumes after the answer');
+    // app hidden -> mic off; visible again -> back on
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+    ok(await tracksEnded(page) && !(await page.evaluate(() => window.flashduck.dance.on)), tag + ': app hidden -> mic tracks stopped');
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
+    await page.waitForFunction(() => window.flashduck.dance.on, null, { timeout: 5000 }).catch(() => {});
+    ok(await page.evaluate(() => window.flashduck.dance.on), tag + ': visible again -> dancing again');
+  }
+  await page.click('label:has(#dance)');
+  await page.waitForTimeout(200);
+  ok(await tracksEnded(page) && !(await page.evaluate(() => window.flashduck.dance.on)) && !(await page.evaluate(() => window.flashduck.face.debug().dance)), tag + ': toggle off -> every mic track stopped');
+  ok((await page.textContent('#status')) === FR.stIdle, tag + ': status back to idle');
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: SHOTS2 + vp.width + 'x' + vp.height + '-idle.png' });
+  await ctx.close();
+}
+{
+  const { ctx, page } = await open({ width: 412, height: 915 }, { init: DANCE_INIT, initArg: { deny: true } });
+  await page.click('label:has(#dance)');
+  await page.waitForFunction(() => !document.getElementById('alert').hidden, null, { timeout: 5000 }).catch(() => {});
+  ok(await page.getAttribute('#alert', 'data-kind') === 'micDenied' && !(await page.isChecked('#dance')) && !(await page.evaluate(() => window.flashduck.dance.on)), 'dance: mic denied -> clear message, switch back off');
+  await ctx.close();
+}
+{
+  const { ctx, page } = await open({ width: 800, height: 1280 }, { init: DANCE_INIT, initArg: { deny: false }, reduced: true });
+  await page.click('label:has(#dance)');
+  await page.waitForTimeout(4000);
+  const d = await page.evaluate(() => window.flashduck.face.debug());
+  ok(d.beats >= 4 && d.sway === 0, 'dance reduced motion: still hops on beats (' + d.beats + '), no lean');
+  await page.click('label:has(#dance)');
+  await ctx.close();
+}
+{
+  const { ctx, page } = await open({ width: 412, height: 915 }, { query: '?mock=1&lang=en', init: DANCE_INIT, initArg: { deny: false } });
+  ok((await page.textContent('label:has(#dance)')).includes(EN.dance) && (await page.textContent('#dance-hint')) === EN.danceHint, 'dance: English labels');
   await ctx.close();
 }
 

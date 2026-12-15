@@ -16,4 +16,7 @@ Go: Pascal Dec 14 2026 21:09 (app), 21:11 (character = XGO-Duck), 21:15 (fully s
 - [x] Code, EN strings then FR
 - [x] Local e2e 91/91 PASS
 - [x] README, side-by-side
-- [ ] Repo + Pages, live checks, db.py
+- [x] Repo passcool17/flashduck-gemini, commit 79cab0c, Pages run 49448297405 success
+- [x] Live sha256 15/15, live e2e 87/87 PASS
+- [x] db.py add-project flashduck-gemini + check.py (0 fail)
+- [ ] Testeur QA pass (handoff)

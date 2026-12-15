@@ -1,0 +1,64 @@
+# Flashduck (Gemini)
+
+Talk to Gemini by voice, on a tablet, with an animated robot-duck face. Made for Camille (13), to replace the kitchen Google Home for her.
+
+- **Link:** https://passcool17.github.io/flashduck-gemini/
+- **Test mode (no key, no Gemini):** https://passcool17.github.io/flashduck-gemini/?mock=1
+- **English UI:** add `?lang=en` (French is the default).
+- **Version:** 1.0.0 (Dec 14, 2026)
+- **Status:** v1 published. Tested with fake Gemini answers only; a real conversation with a real key is **not tested yet**.
+
+## Features (v1)
+- Big **Parler** button: tap to talk, tap again to send (it also sends by itself after ~1.3 s of silence). Tap while it thinks or talks to stop.
+- **Mains libres** switch: listens again after each answer.
+- Face states: idle, listening, thinking, talking. The beak opens with the loudness of the reply (Web Audio AnalyserNode).
+- Kid-safe: strict Gemini safety filters (BLOCK_LOW_AND_ABOVE on harassment, hate, sexual, dangerous) + a system instruction (friendly, Quebec French, 2–3 sentences, gently refuses unsuitable topics, never asks for personal info). A blocked answer becomes a gentle "let's talk about something else".
+- Settings (bottom sheet, swipe down to close): Gemini key (password field, stored only in this browser's localStorage, Delete button), voice (Gemini voice or tablet voice), optional local conversation history with an Erase button (off by default).
+- Clear messages: no key, no connection, microphone blocked, no microphone, free quota reached, key not valid, Gemini not answering.
+- Installable PWA (Android tablet, phone, iPhone). Opens offline and says "Pas de connexion, Flashduck a besoin d'Internet pour parler."
+- Screen kept on during a conversation (Wake Lock), released 30 s after it ends.
+
+## Voice mode (why)
+Mic → WAV 16 kHz → `generateContent` on **gemini-3.8-flash** (audio in, JSON `{heard, reply}`, thinking "low") → speech with **gemini-3.8-flash-lite-tts** (voice "Puck"), played through Web Audio so the beak follows the real level. If TTS fails (quota), the tablet voice (speechSynthesis fr-CA) reads the answer and the beak follows a syllable rhythm.
+The Live API (native audio over WebSocket) was not used: its setup message has no `safetySettings`, and Google says client-side Live calls should use ephemeral tokens from a server. Web Speech recognition was not used because a second microphone grab (for the level) conflicts on Android and it is Google-Chrome-only.
+Models are free-tier per ai.google.dev/gemini-api/docs/pricing (Dec 14, 2026); free-tier data may be used by Google to improve its products.
+
+## Get a free Gemini key (Pascal)
+1. On the tablet or a computer, open https://aistudio.google.com/apikey and sign in with your Google account.
+2. Tap **Create API key** (accept the terms; no card needed for the free tier). Copy the key.
+3. In Flashduck on Camille's tablet: tap the settings button (top right) → paste the key in **Clé API Gemini** → **Enregistrer la clé**.
+4. Allow the microphone when Chrome asks. Tap **Parler**.
+Never send the key in a chat or an email. **Supprimer la clé** removes it from the tablet.
+
+## Face renderer (pluggable)
+`js/face-duck.js` exports `createFace(canvas, { reducedMotion })` → `{ setState(state), setLevel(0..1), destroy() }`. Replace this one file to change the character.
+Look: XGO-Duck photos (MakerWorld model 3357821): white rounded head, orange ring with a dark camera lens, small LED on the left, slot on the right, orange lower beak. Eye behaviour (state colours, pupil size, gaze, lids, blink timings) copied from the Flashduck eye firmware (github.com/passcool17/Flashduck, `flashduck_display.cc`): idle amber #FFB000, listening violet #9B7BFF, thinking cyan #2FD0FF (its "scanning" style), talking orange #FF5A2A.
+
+## Event hook for phase 2
+```js
+window.addEventListener('stateChanged', (e) => {
+  const { state, level, changed, at } = e.detail;   // state: idle|listening|thinking|talking, level 0..1
+});
+```
+`changed: true` on each state change; level-only updates (`changed: false`) at most 10 per second while listening or talking. `window.flashduck.state` / `.level` give the current values.
+
+## Not in v1 (feasibility notes, no code)
+- **Reply audio on the Google Home "Cuisine" (10.0.0.188):** a web page cannot cast to a Google Home without the Cast SDK, which needs a registered Cast receiver app and only works from Chrome with a cast session the user starts; the audio would be the TTS clip served from a URL. Possible but needs a Cast developer registration and a hosted audio URL; the tablet speaker is simpler.
+- **Face dancing to Google Home music:** the page cannot read the Google Home's playback state from the browser (no local Cast state API for web pages). Would need a small home server (e.g. pychromecast) that pushes the state to the tablet.
+- **Wi-Fi push to a 2nd mini TV (Freenove FNK0112H):** browsers cannot send UDP. Needs a small relay on the home network (WebSocket in, UDP out) and a **separate copied firmware folder** for this duck face (not the existing mini-TV firmware). The `stateChanged` hook above is ready for it.
+
+## Files
+- `index.html`, `styles.css`, `manifest.webmanifest`, `sw.js` (cache `flashduck-gemini-<version>`, install fails if a core file is empty, one reload when a new version takes over)
+- `js/app.js` (state machine, UI), `js/gemini.js` (requests, safety, mock transport), `js/audio.js` + `js/rec-worklet.js` (mic, player), `js/face-duck.js` (face), `js/strings.js` (EN + FR)
+- `tests/e2e.mjs` (Playwright: 800x1280, 1280x800, 412x915), `tests/server.mjs`, `tools/icons.mjs`
+
+## Tests
+`npm install` then `node tests/e2e.mjs` (local) or `node tests/e2e.mjs https://passcool17.github.io/flashduck-gemini/` (live). No real key is used: `?mock=1` or routed fake Google answers.
+
+## Next steps
+- Pascal: create the free key and try a real conversation on Camille's tablet (latency, voice quality, Quebec French).
+- Kitchen timers by voice (the main Google Home use), if Pascal wants.
+- Phase 2: relay + copied mini-TV firmware for the duck face.
+
+## Release
+Bump `VERSION` in `sw.js` and `js/app.js` together.

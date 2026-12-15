@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141312">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Flashduck, un canard robot qui parle avec Gemini dans la cuisine.">
+<title>Flashduck</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body data-state="idle">
+<div class="app">
+  <header class="top">
+    <h1 id="title" data-t="appTitle">Flashduck</h1>
+    <p id="mock-badge" class="badge" hidden data-t="mockBadge"></p>
+    <button id="btn-settings" class="icon-btn" type="button" data-t-label="settings" aria-label="Réglages"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button>
+  </header>
+
+  <main class="stage">
+    <div class="face-wrap"><canvas id="face" role="img" data-t-label="faceLabel" aria-label="Flashduck, le canard robot"></canvas></div>
+    <p id="offline" class="offline" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M5 13a10 10 0 0 1 5.24-2.76"/><path d="m2 2 20 20"/></svg><span data-t="errOffline"></span></p>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <div id="bubble" class="bubble" hidden>
+      <p id="heard" class="heard" hidden><span data-t="youSaid"></span> : <span id="heard-text"></span></p>
+      <p id="reply" class="reply"></p>
+    </div>
+  </main>
+
+  <section class="controls" aria-label="Conversation">
+    <div id="alert" class="alert" role="alert" hidden>
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+      <p id="alert-text"></p>
+      <div class="alert-actions">
+        <button id="alert-settings" class="btn" type="button" data-t="openSettings" hidden></button>
+        <button id="alert-ok" class="btn btn-quiet" type="button" data-t="dismiss"></button>
+      </div>
+    </div>
+    <button id="talk" class="talk" type="button" aria-pressed="false" aria-describedby="talk-hint">
+      <span class="talk-ico talk-mic"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></span><span class="talk-ico talk-send"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></span><span class="talk-ico talk-stop"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></span>
+      <span id="talk-label">Parler</span>
+    </button>
+    <p id="talk-hint" class="hint"></p>
+    <label class="switch">
+      <input id="handsfree" type="checkbox" role="switch" aria-describedby="hf-hint">
+      <span class="switch-track" aria-hidden="true"></span>
+      <span><span data-t="handsFree"></span><small id="hf-hint" data-t="handsFreeHint"></small></span>
+    </label>
+  </section>
+</div>
+
+<dialog id="settings" class="sheet" aria-labelledby="sheet-title">
+  <div class="sheet-panel">
+    <div class="sheet-head">
+      <span class="grip" aria-hidden="true"></span>
+      <h2 id="sheet-title" data-t="sheetTitle"></h2>
+      <button id="sheet-close" class="icon-btn" type="button" data-t-label="close" aria-label="Fermer"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <form id="key-form" class="group" autocomplete="off">
+        <label for="key" class="lbl"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg><span data-t="keyLabel"></span></label>
+        <input id="key" name="gemini-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="text">
+        <p id="key-state" class="key-state" role="status"></p>
+        <div class="row">
+          <button class="btn" type="submit" data-t="keySave"></button>
+          <button id="key-delete" class="btn btn-danger" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg><span data-t="keyDelete"></span></button>
+        </div>
+        <p class="note" data-t="keyNote"></p>
+      </form>
+      <div class="group">
+        <label for="voice" class="lbl" data-t="voiceLabel"></label>
+        <select id="voice"><option value="gemini" data-t="voiceGemini"></option><option value="device" data-t="voiceDevice"></option></select>
+      </div>
+      <div class="group">
+        <label class="switch">
+          <input id="keep" type="checkbox" role="switch" aria-describedby="keep-hint">
+          <span class="switch-track" aria-hidden="true"></span>
+          <span><span data-t="historyLabel"></span><small id="keep-hint" data-t="historyHint"></small></span>
+        </label>
+        <ol id="history-list" class="history"></ol>
+        <p id="history-empty" class="note" data-t="historyEmpty"></p>
+        <button id="history-clear" class="btn btn-quiet" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg><span data-t="historyClear"></span></button>
+      </div>
+      <p id="version" class="note version"></p>
+    </div>
+  </div>
+</dialog>
+</body>
+</html>

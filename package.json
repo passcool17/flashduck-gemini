@@ -1,0 +1,13 @@
+{
+  "name": "flashduck-gemini",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/e2e.mjs",
+    "icons": "node tools/icons.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.50.0",
+    "axe-core": "^4.10.0"
+  }
+}

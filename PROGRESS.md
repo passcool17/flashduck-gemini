@@ -1,0 +1,19 @@
+# PROGRESS — Flashduck (Gemini)
+
+Go: Pascal Dec 14 2026 21:09 (app), 21:11 (character = XGO-Duck), 21:15 (fully separate project), 21:21 (name Flashduck, repo passcool17/flashduck-gemini). Bot: APP · Web mobile.
+
+## Exit criterion (written before coding, PRIORITES v3.8)
+- node tests/e2e.mjs on the local server = 0 FAIL at 800x1280, 1280x800, 412x915; 0 console errors/warnings; axe 0 serious/critical.
+- Live: every file in sw.js CORE has sha256(live) == sha256(git HEAD) and size > 0; e2e on the live URL = 0 FAIL.
+- Fix loops stop after 5 tries or ~30 min, then report what blocks.
+
+## Decisions
+- Voice: mic -> WAV 16 kHz -> generateContent gemini-3.8-flash (JSON heard/reply, safety BLOCK_LOW_AND_ABOVE x4, thinking low) -> TTS gemini-3.8-flash-lite-tts (Puck) via AnalyserNode; fallback speechSynthesis fr-CA. Live API rejected: no safetySettings in its setup; client-side needs ephemeral tokens.
+- Face: XGO-Duck photos (MakerWorld 3357821) + Flashduck eye firmware behaviour. References: /workspace/qa/flashduck-gemini/references/, side-by-side: /workspace/qa/flashduck-gemini/cote-a-cote.png
+
+## Steps
+- [x] Sources studied, references downloaded
+- [x] Code, EN strings then FR
+- [x] Local e2e 91/91 PASS
+- [x] README, side-by-side
+- [ ] Repo + Pages, live checks, db.py

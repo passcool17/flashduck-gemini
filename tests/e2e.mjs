@@ -40,7 +40,7 @@ async function converse(page, shot) {
   await page.waitForFunction(() => window.flashduck.state === 'listening', null, { timeout: 5000 });
   await page.waitForTimeout(1600);
   await page.evaluate(() => { if (window.flashduck.state === 'listening') document.getElementById('talk').click(); });
-  await page.waitForFunction(() => window.flashduck.state === 'talking', null, { timeout: 10000 });
+  await page.waitForFunction(() => window.flashduck.state === 'talking', null, { timeout: 10000 }).catch(async (e) => { console.log('converse stuck:', await page.evaluate(() => window.flashduck.state + ' ' + document.getElementById('alert-text')?.textContent), consoleIssues.slice(-3)); throw e; });
   const samples = [];
   for (let i = 0; i < 14; i++) { await page.waitForTimeout(90); samples.push(await page.evaluate(() => window.flashduck.face.debug().beak)); if (i === 6 && shot) await page.screenshot({ path: shot }); }
   await page.waitForFunction(() => window.flashduck.state === 'idle', null, { timeout: 12000 });
@@ -74,6 +74,7 @@ for (const vp of [{ width: 800, height: 1280 }, { width: 1280, height: 800 }, { 
   const lvl = await page.evaluate(() => window.__ev.filter((e) => !e.changed && e.state === 'talking').map((e) => e.level));
   ok(lvl.length >= 5 && Math.max(...lvl) > 0.3, tag + ' stateChanged level events while talking: ' + lvl.length);
   ok((await page.textContent('#reply')) === FR.mockReply, tag + ' reply bubble text');
+  ok((await page.textContent('#heard')).trim().startsWith('Tu as dit : '), tag + ' French « Tu as dit : » keeps the space');
   await ctx.close();
 }
 
@@ -222,6 +223,8 @@ async function withGoogle(page, chat, tts) {
   const ver = /VERSION = '([^']+)'/.exec(swSrc)[1];
   const appVer = /VERSION = '([^']+)'/.exec(LIVE ? await (await fetch(BASE + 'js/app.js')).text() : fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8'))[1];
   ok(ver === appVer, 'VERSION sw.js == app.js (' + ver + ')');
+  const man = JSON.parse(LIVE ? await (await fetch(BASE + 'manifest.webmanifest')).text() : fs.readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
+  ok(man.id === '/flashduck-gemini/' && man.start_url === './' && man.scope === './' && man.name === 'Flashduck', 'manifest id /flashduck-gemini/, start_url/scope ./');
   const core = JSON.parse('[' + /CORE = \[([\s\S]*?)\]/.exec(swSrc)[1].replace(/'/g, '"') + ']');
   const cache = await page.evaluate(async (core) => {
     const keys = await caches.keys(); const c = await caches.open(keys.find((k) => k.startsWith('flashduck-gemini-')));
@@ -236,7 +239,11 @@ async function withGoogle(page, chat, tts) {
   await page.reload(); await page.waitForFunction(() => window.flashduck);
   ok(await page.isVisible('#offline') && (await page.textContent('#offline')).trim() === FR.errOffline, 'offline: app opens and shows the no-connection message');
   await page.click('#talk');
-  ok(await page.getAttribute('#alert', 'data-kind') === 'offline', 'offline: talk -> offline message');
+  ok(await page.isHidden('#alert') && await page.getAttribute('#offline', 'data-nudged') === '1', 'offline: talk -> message shown once (banner pulses, no 2nd copy)');
+  await page.goto(BASE); await page.waitForFunction(() => window.flashduck);
+  ok(await page.evaluate(() => !localStorage.getItem('flashduck.key')), 'offline + no key: precondition');
+  await page.click('#talk');
+  ok(await page.isHidden('#alert') && await page.isVisible('#offline') && await page.getAttribute('#offline', 'data-nudged') === '1', 'offline + no key: offline message wins, not the no-key one');
   await page.screenshot({ path: SHOTS + '1280x800-offline.png' });
   await ctx.setOffline(false);
   if (!LIVE) {
@@ -286,6 +293,11 @@ async function withGoogle(page, chat, tts) {
 {
   const { ctx, page } = await open({ width: 412, height: 915 }, { query: '?lang=en' });
   ok(await page.getAttribute('html', 'lang') === 'en' && (await page.textContent('#talk-label')) === EN.talk, 'English UI');
+  const m = await open({ width: 412, height: 915 }, { query: '?lang=en&mock=1' });
+  await converse(m.page);
+  const heardEn = (await m.page.textContent('#heard')).trim();
+  ok(heardEn.startsWith('You said: ') && !heardEn.includes(' :'), 'English "You said:" (no space before colon): ' + heardEn.slice(0, 24));
+  await m.ctx.close();
   await page.click('#talk');
   ok((await page.textContent('#alert-text')) === EN.errNoKey, 'English no-key message');
   await ctx.close();

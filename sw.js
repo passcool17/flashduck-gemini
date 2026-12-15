@@ -1,5 +1,5 @@
 /* Flashduck (Gemini) service worker. Bump VERSION here and in js/app.js at each release. */
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const PREFIX = 'flashduck-gemini-';
 const CACHE = PREFIX + VERSION;
 const CORE = ['./', 'index.html', 'styles.css', 'manifest.webmanifest',

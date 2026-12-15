@@ -120,6 +120,25 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
     ctx.fillStyle = C.orange; rrect(ctx, HX, HY + HH - 12, HW, 12, [0, 0, 10, 10]); ctx.fill();
     ctx.fillStyle = C.orangeDark; ctx.fillRect(HX + 8, HY + HH - 12, HW - 16, 2);
 
+    // side cheeks of the lower beak (XGO-Duck photos): orange lobes on both sides of the head with the hinge screw.
+    // The jaw pivots on that screw, so the cheeks stay put while the front of the beak drops.
+    for (const side of [-1, 1]) {
+      const edge = side < 0 ? HX - 3 : HX + HW + 3, inner = edge - side * 24, top = HY + HH - 64, base = HY + HH + 6;
+      const cg = ctx.createLinearGradient(edge, 0, inner, 0);
+      cg.addColorStop(0, C.orangeDark); cg.addColorStop(0.55, C.orange); cg.addColorStop(1, C.orangeLight);
+      ctx.beginPath();
+      ctx.moveTo(edge, base);
+      ctx.lineTo(edge, top + 18);
+      ctx.bezierCurveTo(edge, top - 2, inner + side * 2, top - 2, inner, top + 20);
+      ctx.bezierCurveTo(inner - side * 3, top + 34, inner - side * 1, base - 14, inner + side * 6, base);
+      ctx.closePath();
+      ctx.fillStyle = cg; ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(120,40,0,0.45)'; ctx.stroke();
+      const sx = edge - side * 10, sy = top + 26;
+      ctx.fillStyle = C.orangeDark; ctx.beginPath(); ctx.arc(sx, sy, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#2a1408'; ctx.beginPath(); ctx.arc(sx, sy, 3, 0, Math.PI * 2); ctx.fill();
+    }
+
     // speaker dots (right side)
     ctx.fillStyle = C.dot;
     for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) { ctx.beginPath(); ctx.arc(312 + c * 7, HY + 70 + r * 7, 1.6, 0, Math.PI * 2); ctx.fill(); }

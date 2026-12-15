@@ -20,3 +20,7 @@ Go: Pascal Dec 14 2026 21:09 (app), 21:11 (character = XGO-Duck), 21:15 (fully s
 - [x] Live sha256 15/15, live e2e 87/87 PASS
 - [x] db.py add-project flashduck-gemini + check.py (0 fail)
 - [ ] Testeur QA pass (handoff)
+
+## 1.0.1 (Dec 14, 2026, ~21:55 Toronto)
+- QA reserve fixes: manifest id "/flashduck-gemini/"; offline checked before key; offline message shown once (banner pulses); lower-beak orange side cheeks with hinge screw; EN "You said:".
+- Local e2e: PASS 98 / FAIL 0 (one earlier run timed out once in the reduced-motion conversation; rerun clean).

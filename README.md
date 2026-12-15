@@ -5,8 +5,14 @@ Talk to Gemini by voice, on a tablet, with an animated robot-duck face. Made for
 - **Link:** https://passcool17.github.io/flashduck-gemini/
 - **Test mode (no key, no Gemini):** https://passcool17.github.io/flashduck-gemini/?mock=1
 - **English UI:** add `?lang=en` (French is the default).
-- **Version:** 1.0.0 (Dec 14, 2026)
+- **Version:** 1.0.1 (Dec 14, 2026)
 - **Status:** v1 published. Tested with fake Gemini answers only; a real conversation with a real key is **not tested yet**.
+
+## What's new in 1.0.1
+- Manifest id is now "/flashduck-gemini/" (was "./", which resolved to the site root and could merge with other installs on passcool17.github.io).
+- Offline is checked before the key: offline always shows the no-connection message, and only once (the banner pulses instead of a second copy).
+- Lower beak: orange side cheeks with the hinge screw, as on the XGO-Duck photos.
+- English: "You said:" (French keeps « Tu as dit : »).
 
 ## Features (v1)
 - Big **Parler** button: tap to talk, tap again to send (it also sends by itself after ~1.3 s of silence). Tap while it thinks or talks to stop.

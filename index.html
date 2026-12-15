@@ -23,10 +23,10 @@
 
   <main class="stage">
     <div class="face-wrap"><canvas id="face" role="img" data-t-label="faceLabel" aria-label="Flashduck, le canard robot"></canvas></div>
-    <p id="offline" class="offline" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M5 13a10 10 0 0 1 5.24-2.76"/><path d="m2 2 20 20"/></svg><span data-t="errOffline"></span></p>
+    <p id="offline" class="offline" hidden aria-live="polite"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M5 13a10 10 0 0 1 5.24-2.76"/><path d="m2 2 20 20"/></svg><span data-t="errOffline"></span></p>
     <p id="status" class="status" role="status" aria-live="polite"></p>
     <div id="bubble" class="bubble" hidden>
-      <p id="heard" class="heard" hidden><span data-t="youSaid"></span> : <span id="heard-text"></span></p>
+      <p id="heard" class="heard" hidden><span data-t="youSaid"></span> <span id="heard-text"></span></p>
       <p id="reply" class="reply"></p>
     </div>
   </main>

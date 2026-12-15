@@ -4,7 +4,7 @@ import { createFace } from './face-duck.js';
 import { realTransport, mockTransport, GeminiError } from './gemini.js';
 import { startRecorder, playAudio, speakDevice, audioCtx, MicError } from './audio.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 const params = new URLSearchParams(location.search);
 const MOCK = params.get('mock') === '1';
 const K_KEY = 'flashduck.key', K_VOICE = 'flashduck.voice', K_KEEP = 'flashduck.keepHistory', K_HIST = 'flashduck.history', K_HF = 'flashduck.handsFree';
@@ -51,11 +51,21 @@ window.flashduck = { get state() { return state; }, get level() { return level; 
 // ---------- status, alerts, bubble ----------
 function setStatus(t) { $('status').textContent = t; }
 function showAlert(kind) {
+  if (kind === 'offline' && !$('offline').hidden) { nudgeOffline(); return; }
   const msg = { noKey: T.errNoKey, offline: T.errOffline, micDenied: T.errMicDenied, noMic: T.errNoMic, quota: T.errQuota, badKey: T.errBadKey, server: T.errServer, audio: T.errAudio }[kind] || T.errServer;
   $('alert-text').textContent = msg;
   $('alert').dataset.kind = kind;
   $('alert-settings').hidden = !(kind === 'noKey' || kind === 'badKey');
   $('alert').hidden = false;
+}
+// Offline banner already says it: make it pulse and re-announce it instead of a second copy.
+function nudgeOffline() {
+  hideAlert();
+  const b = $('offline'), t = b.querySelector('span');
+  b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge');
+  b.dataset.nudged = String(Number(b.dataset.nudged || 0) + 1);
+  t.textContent = ''; requestAnimationFrame(() => { t.textContent = T.errOffline; });
+  buzz();
 }
 function hideAlert() { $('alert').hidden = true; }
 $('alert-ok').addEventListener('click', () => { hideAlert(); buzz(); });
@@ -94,8 +104,8 @@ const handsFree = () => $('handsfree').checked;
 
 async function startListening() {
   hideAlert();
-  if (!getKey() && !MOCK) { showAlert('noKey'); return; }
   if (navigator.onLine === false) { showAlert('offline'); return; }
+  if (!getKey() && !MOCK) { showAlert('noKey'); return; }
   audioCtx();
   const my = ++run;
   try {

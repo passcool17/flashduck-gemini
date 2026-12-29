@@ -4,7 +4,7 @@ import { serve } from './server.mjs';
 const live = process.argv[2];
 let srv, base;
 if (live) base = live; else ({ srv, base } = await serve(38633));
-const OUT = '/workspace/qa/flashduck-gemini/v1.2.0/' + (live ? 'live-' : '');
+const OUT = '/workspace/qa/flashduck-gemini/v1.3.0/' + (live ? 'live-' : '');
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 let fails = 0;
 for (const [w, h] of [[412, 915], [800, 1280], [1280, 800], [1440, 900]]) {
@@ -24,11 +24,9 @@ for (const [w, h] of [[412, 915], [800, 1280], [1280, 800], [1440, 900]]) {
   await p.waitForFunction(() => window.flashduck.state === 'talking', null, { timeout: 10000 });
   await p.waitForFunction(() => window.flashduck.face.debug().beak > 0.85, null, { timeout: 8000, polling: 'raf' }).catch(() => {});
   const { beak, sides } = await p.evaluate(() => {
-    // Pixel check: with the beak open, the side strip between the upper beak and the jaw must be cheek orange, not a dark gap.
-    const c = document.getElementById('face'), g = c.getContext('2d'), beak = window.flashduck.face.debug().beak;
-    const s = Math.min(c.width / 332, c.height / 249), ox = (c.width - 332 * s) / 2 - 34 * s, oy = (c.height - 249 * s) / 2 - 22 * s;
-    const y = 36 + 162 + beak * 34 / 2;
-    const sides = [56, 344].map((x) => { const d = g.getImageData(Math.round(ox + x * s), Math.round(oy + y * s), 1, 1).data; return d[0] > 170 && d[1] > 60 && d[1] < 190 && d[2] < 90; });
+    // Pixel check: with the bill open, the orange lower jaw shows below the shell.
+    const c = document.getElementById('face'), g = c.getContext('2d'), { beak, view: v } = window.flashduck.face.debug();
+    const sides = [80, 100].map((x) => { const d = g.getImageData(Math.round(v.ox + x * v.s), Math.round(v.oy + 208 * v.s), 1, 1).data; return d[3] > 200 && d[0] > d[2] + 60; });
     return { beak, sides };
   });
   await p.screenshot({ path: OUT + w + 'x' + h + '-talking-open.png' });
@@ -43,7 +41,7 @@ for (const [w, h] of [[412, 915], [800, 1280], [1280, 800], [1440, 900]]) {
   });
   const ok = sides.every(Boolean) && !m.hscroll && !m.cut.length && !m.small.length && !errs.length;
   if (!ok) fails++;
-  console.log((ok ? 'OK  ' : 'BAD ') + w + 'x' + h, 'beak@shot=' + beak.toFixed(2), 'cheeks cover gap=' + sides, JSON.stringify(m), errs.slice(0, 2).join(' | '));
+  console.log((ok ? 'OK  ' : 'BAD ') + w + 'x' + h, 'beak@shot=' + beak.toFixed(2), 'jaw visible=' + sides, JSON.stringify(m), errs.slice(0, 2).join(' | '));
   await ctx.close();
 }
 await b.close(); srv?.close();

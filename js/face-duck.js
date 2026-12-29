@@ -1,41 +1,89 @@
 // Flashduck face renderer: XGO-Duck front view (white head, orange ring + dark camera lens, LED, slot,
 // orange lower beak that opens with the audio level). Eye behaviour (state colours, pupil size, gaze,
 // lids, blink timings) follows the Flashduck eye firmware (flashduck_display.cc, StyleFor / UpdateEye).
+// 1.3.0: the picture is the "plus robot" duck of the Flashduck mini TV v0.3.1 (style ref style-v0.3-plus-robot.jpg):
+// glossy white shell with panel seams, orange-ringed camera eye with a mechanical shutter, hinged orange bill,
+// white feather tuft. Shapes and logic copied from the mini TV renderer (duck_render.h); the old XGO-Duck
+// LED, slot and side cheeks are replaced by that look, the state colour now shows in the iris and the ring halo.
 // Pluggable: any renderer with the same interface can replace this file.
 //   const face = createFace(canvas, { reducedMotion });  face.setState(s); face.setLevel(0..1); face.destroy();
 // States: 'idle' | 'listening' | 'thinking' | 'talking'.
 
-const C = {
-  head: '#f4f3f1', headShade: '#d9d6d6', headEdge: '#bdb8b8',
-  orange: '#f87604', orangeDark: '#da5302', orangeLight: '#ff9a3c',
-  lens: '#070707', lensRim: '#2a2a2a', mouth: '#2b160a', slot: '#050506', dot: '#b4b1ba',
-};
 // Flashduck StyleFor() (idle lids set to 0 in 1.1.1: the 0.32 sleepy lid looked half closed on the phone): upper lid, lower lid, pupil scale, gaze x, gaze y, move min/max ms, blink min/max ms, iris colour.
+// thinking up 0.18 + tilt 0.45: the mini TV's focused tilted shutter.
 const STYLE = {
-  idle:      { up: 0.00, lo: 0.00, pupil: 1.00, gx: 9,  gy: 5, mv: [1400, 3400], bl: [3000, 6500], col: [0xff, 0xb0, 0x00] },
-  listening: { up: 0.00, lo: 0.00, pupil: 1.35, gx: 3,  gy: 2, mv: [1500, 3000], bl: [5000, 9000], col: [0x9b, 0x7b, 0xff] },
-  thinking:  { up: 0.08, lo: 0.02, pupil: 0.70, gx: 12, gy: 3, mv: [900, 1400],  bl: [3000, 6500], col: [0x2f, 0xd0, 0xff] },
-  talking:   { up: 0.10, lo: 0.02, pupil: 1.15, gx: 11, gy: 5, mv: [400, 1000],  bl: [1600, 3000], col: [0xff, 0x5a, 0x2a] },
+  idle:      { up: 0.00, lo: 0.00, tilt: 0.00, pupil: 1.00, gx: 9,  gy: 5, mv: [1400, 3400], bl: [3000, 6500], col: [0xff, 0xb0, 0x00] },
+  listening: { up: 0.00, lo: 0.00, tilt: 0.00, pupil: 1.35, gx: 3,  gy: 2, mv: [1500, 3000], bl: [5000, 9000], col: [0x9b, 0x7b, 0xff] },
+  thinking:  { up: 0.18, lo: 0.02, tilt: 0.45, pupil: 0.70, gx: 12, gy: 3, mv: [900, 1400],  bl: [3000, 6500], col: [0x2f, 0xd0, 0xff] },
+  talking:   { up: 0.10, lo: 0.02, tilt: 0.00, pupil: 1.15, gx: 11, gy: 5, mv: [400, 1000],  bl: [1600, 3000], col: [0xff, 0x5a, 0x2a] },
 };
+const DANCE = { up: 0.05, lo: 0.05, pupil: 1.15 };
 export const STATES = Object.keys(STYLE);
 const BLINK_CLOSE = 80, BLINK_HOLD = 35, BLINK_OPEN = 170;
 const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-const VIEW = { x: 34, y: 22, w: 332, h: 249 };
-function roundedHead(ctx, x, y, w, h, rTop, rBot) {
-  ctx.beginPath();
-  ctx.moveTo(x + rBot, y + h);
-  ctx.lineTo(x + w - rBot, y + h);
-  ctx.quadraticCurveTo(x + w, y + h, x + w, y + h - rBot);
-  ctx.lineTo(x + w, y + rTop * 0.9);
-  ctx.bezierCurveTo(x + w, y + rTop * 0.2, x + w - rTop * 0.5, y, x + w - rTop * 1.4, y);
-  ctx.lineTo(x + rTop * 1.4, y);
-  ctx.bezierCurveTo(x + rTop * 0.5, y, x, y + rTop * 0.2, x, y + rTop * 0.9);
-  ctx.lineTo(x, y + h - rBot);
-  ctx.quadraticCurveTo(x, y + h, x + rBot, y + h);
-  ctx.closePath();
+// Sprite geometry in the mini TV's 240x240 sprite pixels (duck_render.h RB_*).
+const EX = 93.5, EY = 115.5, LENS = 26, RING = 35.5;
+const HX = 150, HY = 158, AMAX = -28, SPLIT = 164;
+const SC = 232 / 332;                       // old face-duck units -> sprite pixels
+const PIVX = 120, PIVY = (252 - 146.5) * SC + 120;
+// Atlas face/robot-duck.webp, 3 texels per sprite pixel: [atlas x, atlas y, sprite x, sprite y, w, h].
+const K = 3;
+const PART = {
+  base: [0, 0, 30, 4, 180, 206], nobill: [180, 0, 30, 4, 180, 206],
+  open: [0, 208, 32, 146, 126, 88], closed: [128, 208, 32, 146, 126, 23],
+  openUp: [128, 233, 32, 146, 126, 23], iris: [256, 208, 73, 95, 41, 41],
+};
+export const FACE_ASSET = 'face/robot-duck.webp';
+// View box around the duck, open bill, hop and notes.
+export const VIEW = { x: 20, y: -4, w: 200, h: 240 };
+
+let atlasPromise = null;
+function loadAtlas() {
+  if (!atlasPromise) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = new URL('../' + FACE_ASSET, import.meta.url).href;
+    atlasPromise = img.decode().then(() => img);
+  }
+  return atlasPromise;
 }
-function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function part(g, img, p) {
+  const [ax, ay, x, y, w, h] = p;
+  g.drawImage(img, ax * K, ay * K, w * K, h * K, x - 0.5, y - 0.5, w, h);
+}
+function offscreen(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+// Pre-rendered shutter blades (shaded dark plastic, brighter band near the edge, darker at the sides).
+function blade(upper) {
+  const S = 4, W = LENS * 2 + 8, H = upper ? 120 : 60;
+  const c = offscreen(W * S, H * S), g = c.getContext('2d');
+  const im = g.createImageData(c.width, c.height), d = im.data;
+  for (let j = 0; j < c.height; j++) {
+    const sd = upper ? H - (j + 0.5) / S : (j + 0.5) / S;   // depth from the blade edge
+    for (let i = 0; i < c.width; i++) {
+      const ex = (i + 0.5) / S - W / 2;
+      let r, gg, b;
+      if (upper) {
+        const curve = 1 - 0.75 * Math.min(1, sd / (2 * LENS));
+        const band = Math.exp(-((sd - 4.5) ** 2) / 5);
+        const cxn = Math.max(-1.2, Math.min(1.2, ex / LENS)), cyl = 1 - 0.35 * cxn * cxn;
+        r = (52 * curve + 78 * band) * cyl; gg = (51 * curve + 76 * band) * cyl; b = (56 * curve + 78 * band) * cyl;
+        const oc = clamp01(1 - Math.abs(sd - 0.7) / 1.1);
+        r += (236 - r) * oc; gg += (120 - gg) * oc; b += (20 - b) * oc;
+      } else {
+        const band = Math.exp(-((sd - 3) ** 2) / 5);
+        r = 40 + 30 * band; gg = 39 + 29 * band; b = 43 + 30 * band;
+      }
+      const o = (j * c.width + i) * 4;
+      d[o] = r; d[o + 1] = gg; d[o + 2] = b; d[o + 3] = 255;
+    }
+  }
+  g.putImageData(im, 0, 0);
+  return { c, W, H };
+}
+let blades = null;
 
 export function createFace(canvas, { reducedMotion = false } = {}) {
   const ctx = canvas.getContext('2d');
@@ -45,6 +93,10 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
   let dpr = 1, cw = 0, ch = 0;
   // dance mode: hop = beat impulse (decays), sway = side-to-side lean, alternating on each beat
   let danceOn = false, hop = 0, sway = 0, swaySide = 1, danceLvl = 0, lastBeatAt = 0, beats = 0, hopTimer = 0;
+  let atlas = null, halo = 0, tilt = 0, heldBlink = null, lastBlink = 0, view = { s: 1, ox: 0, oy: 0 };
+  if (!blades) blades = { up: blade(true), lo: blade(false) };
+  const tintC = offscreen(41 * K, 41 * K), tintG = tintC.getContext('2d');
+  let tintKey = '';
 
   const ro = new ResizeObserver(() => resize());
   ro.observe(canvas);
@@ -76,7 +128,8 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
 
   function update(now) {
     const k = 0.08;
-    for (const p of ['up', 'lo', 'pupil', 'gx', 'gy']) cur[p] += (target[p] - cur[p]) * k;
+    const tg = danceOn && state === 'idle' ? { ...target, ...DANCE } : target;
+    for (const p of ['up', 'lo', 'tilt', 'pupil', 'gx', 'gy']) cur[p] += (tg[p] - cur[p]) * k;
     for (let i = 0; i < 3; i++) cur.col[i] += (target.col[i] - cur.col[i]) * k;
     if (state === 'thinking') {
       if (now >= nextMove) { scanRight = !scanRight; tx = (scanRight ? 1 : -1) * cur.gx; ty = 0; nextMove = now + 800 + Math.random() * 500; }
@@ -101,10 +154,123 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
     return blink;
   }
 
+  function drawBill(t) {
+    if (t <= 0.03) { part(ctx, atlas, PART.base); return; }
+    part(ctx, atlas, PART.nobill);
+    // lower jaw + mouth cavity: the open-bill layer turned back around the hinge
+    const ang = AMAX * (1 - t) * Math.PI / 180;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, SPLIT - 2, 240, 100); ctx.clip();
+    ctx.translate(HX, HY); ctx.rotate(-ang); ctx.translate(-HX, -HY);
+    ctx.beginPath(); ctx.rect(0, SPLIT - 6, 240, 100); ctx.clip();
+    part(ctx, atlas, PART.open);
+    ctx.restore();
+    // upper bill (soft lower edge): closed shape blends into the open one
+    ctx.globalAlpha = clamp01(1 - (t - 0.3) / 0.5);
+    if (ctx.globalAlpha > 0) part(ctx, atlas, PART.closed);
+    ctx.globalAlpha = clamp01(t * 1.6); part(ctx, atlas, PART.openUp); ctx.globalAlpha = 1;
+  }
+
+  function drawEye(blink, rgb, col, pulse) {
+    const ox = gx * 0.22, oy = gy * 0.22;
+    const pupil = Math.max(0.75, Math.min(1.3, cur.pupil));
+    const [ir, ig, ib] = rgb;
+    const tinted = !(ir > 230 && ig > 140 && ig < 210 && ib < 40);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(EX, EY, LENS, 0, Math.PI * 2); ctx.clip();
+    ctx.save();
+    ctx.translate(EX + ox, EY + oy); ctx.scale(pupil, pupil); ctx.translate(-EX, -EY);
+    ctx.beginPath(); ctx.arc(EX, EY, LENS - 1.5, 0, Math.PI * 2); ctx.clip();
+    const [ax, ay, bx, by] = PART.base, lx = 66, ly = 88, ls = 56;
+    ctx.drawImage(atlas, (ax + lx - bx) * K, (ay + ly - by) * K, ls * K, ls * K, lx - 0.5, ly - 0.5, ls, ls);
+    const glow = clamp01((pulse - 0.35) / 0.65);
+    if (tinted || glow > 0.02) {
+      if (tintKey !== col) {
+        tintKey = col;
+        const [ix, iy, , , w, h] = PART.iris;
+        tintG.globalCompositeOperation = 'copy';
+        tintG.drawImage(atlas, ix * K, iy * K, w * K, h * K, 0, 0, w * K, h * K);
+        tintG.globalCompositeOperation = 'source-in';
+        tintG.fillStyle = col; tintG.fillRect(0, 0, w * K, h * K);
+      }
+      const [, , x, y, w, h] = PART.iris;
+      if (tinted) ctx.drawImage(tintC, x - 0.5, y - 0.5, w, h);
+      // iris glow follows the pulse (was the LED glow)
+      if (glow > 0.02) {
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 * glow;
+        ctx.drawImage(tintC, x - 0.5, y - 0.5, w, h);
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      }
+    }
+    ctx.restore();
+
+    // mechanical eyelid shutter: dark shaded blades, orange seam line
+    const up = Math.min(0.8, cur.up), lo = Math.min(0.6, cur.lo);
+    const closeUp = up + (1 - up) * blink, closeLo = lo + (1 - lo) * blink * 0.15;
+    const top = EY - LENS + 2 * LENS * closeUp, bot = EY + LENS - 2 * LENS * closeLo;
+    if (closeLo > 0.005) { const b = blades.lo; ctx.drawImage(b.c, EX - b.W / 2, bot, b.W, b.H); }
+    if (closeUp > 0.005) {
+      const b = blades.up;
+      ctx.save();
+      ctx.transform(1, cur.tilt * 1.7, 0, 1, EX, top);
+      ctx.drawImage(b.c, -b.W / 2, -b.H, b.W, b.H);
+      ctx.restore();
+      if (blink > 0.85 && up < 0.3) {
+        const k = clamp01((blink - 0.85) / 0.15);
+        ctx.globalAlpha = k; ctx.fillStyle = 'rgb(16,15,17)'; ctx.fillRect(EX - LENS, EY - 0.2, LENS * 2, 2.4);
+        ctx.globalAlpha = k * 0.8; ctx.fillStyle = 'rgb(200,100,20)'; ctx.fillRect(EX - LENS, EY + 2.2, LENS * 2, 1.2);
+        ctx.globalAlpha = 1;
+      }
+    }
+    if (closeUp > 0.005 || closeLo > 0.005) {
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(10,10,12,0.35)';
+      ctx.beginPath(); ctx.arc(EX, EY, LENS - 1, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawHalo(rgb) {
+    if (halo <= 0.01) return;
+    const c = (a) => 'rgba(' + rgb.join(',') + ',' + a.toFixed(3) + ')';
+    const R0 = RING - 4, R1 = RING + 11, span = R1 - R0;
+    const g = ctx.createRadialGradient(EX, EY, R0, EX, EY, R1);
+    g.addColorStop(0, c(0));
+    g.addColorStop(3.9 / span, c(0.45 * halo));
+    for (const f of [0, 0.25, 0.5, 0.75, 1]) g.addColorStop((4 + 11 * f) / span, c((1 - f) ** 2 * 0.85 * halo));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(EX, EY, R1, 0, Math.PI * 2); ctx.arc(EX, EY, R0, 0, Math.PI * 2, true); ctx.fill();
+  }
+
+  function drawNotes(t) {
+    ctx.fillStyle = ctx.strokeStyle = 'rgb(255,190,60)';
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (let n = 0; n < 3; n++) {
+      let ph = t * 0.55 + n * 0.333; ph -= Math.floor(ph);
+      let cx, cy;
+      if (n === 1) { cx = 194 + 4 * ph; cy = 50 - 30 * ph; }
+      else if (n === 0) { cx = 44 - 5 * ph; cy = 44 - 25 * ph; }
+      else { cx = 160 + 6 * ph; cy = 30 - 19 * ph; }
+      cx += 2 * Math.sin(ph * 9 + n); cy -= Math.abs(Math.sin(ph * 12.566)) * 2;
+      const a = ph < 0.12 ? ph / 0.12 : ph > 0.72 ? (1 - ph) / 0.28 : 1;
+      const s = 9.5 + (n === 1 ? 1.5 : 0);
+      ctx.globalAlpha = a;
+      ctx.beginPath(); ctx.ellipse(cx - 0.35 * s, cy + 0.62 * s, 0.46 * s, 0.34 * s, -0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 0.23 * s;
+      ctx.beginPath();
+      ctx.moveTo(cx + 0.08 * s, cy + 0.55 * s); ctx.lineTo(cx + 0.08 * s, cy - 0.95 * s);
+      ctx.lineTo(cx + 0.55 * s, cy - 0.62 * s); ctx.lineTo(cx + 0.62 * s, cy - 0.18 * s); ctx.lineTo(cx + 0.40 * s, cy + 0.08 * s);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function draw(now) {
-    const blink = reducedMotion ? 0 : update(now);
+    let blink = reducedMotion ? 0 : update(now);
+    if (heldBlink !== null) blink = heldBlink;
+    lastBlink = blink;
+    const dancing = danceOn && state === 'idle';
     let rot = 0, dBob = 0;
-    if (danceOn && state === 'idle') {
+    if (dancing) {
       const since = now - lastBeatAt;
       if (reducedMotion) { dBob = -hop * 2; }   // gentle: a small hop on the beat, no lean
       else {
@@ -116,112 +282,54 @@ export function createFace(canvas, { reducedMotion = false } = {}) {
         dBob = -hop * (4 + 4 * danceLvl);
       }
     }
-    const want = state === 'talking' ? levelIn : (danceOn && state === 'idle' ? hop * 0.45 : 0);
+    if (!reducedMotion) {   // thinking: the mini TV's head tilt
+      tilt += ((state === 'thinking' ? 0.8 : 0) - tilt) * 0.06;
+      rot += tilt * 4.5 * Math.PI / 180;
+    }
+    const want = state === 'talking' ? levelIn : (dancing ? hop * 0.45 : 0);
     beak += (want - beak) * (reducedMotion ? 1 : (want > beak ? 0.55 : 0.3));
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
-    // View box tight around the duck (head, cheeks, jaw wide open) so it fills the canvas: 332x249, 4:3.
+    if (!atlas) return;
     const s = Math.min(cw / VIEW.w, ch / VIEW.h);
-    ctx.setTransform(s, 0, 0, s, (cw - VIEW.w * s) / 2 - VIEW.x * s, (ch - VIEW.h * s) / 2 - VIEW.y * s);
+    view = { s, ox: (cw - VIEW.w * s) / 2 - VIEW.x * s, oy: (ch - VIEW.h * s) / 2 - VIEW.y * s };
+    ctx.setTransform(s, 0, 0, s, view.ox, view.oy);
+    ctx.imageSmoothingQuality = 'medium';
     const bob = dBob + (reducedMotion ? 0 : (state === 'talking' ? -beak * 2 : danceOn ? 0 : Math.sin(now / 1400) * 1.2));
-    if (rot) { ctx.translate(200, 252); ctx.rotate(rot); ctx.translate(-200, -252); }
-    const open = beak * 34;
-    const HX = 50, HY = 36 + bob, HW = 300, HH = 162;
-    const col = 'rgb(' + cur.col.map((c) => Math.round(c)).join(',') + ')';
-
-    // lower beak (behind the head): orange jaw that drops with the level, dark mouth in the gap
-    const jawY = HY + HH - 10 + open;
-    ctx.fillStyle = C.mouth; rrect(ctx, HX + 22, HY + HH - 16, HW - 44, open + 18, 10); ctx.fill();
-    const jg = ctx.createLinearGradient(0, jawY, 0, jawY + 40);
-    jg.addColorStop(0, C.orangeLight); jg.addColorStop(0.35, C.orange); jg.addColorStop(1, C.orangeDark);
-    ctx.fillStyle = jg; rrect(ctx, HX + 6, jawY, HW - 12, 38, [6, 6, 18, 18]); ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,0.18)'; rrect(ctx, HX + 6, jawY + 30, HW - 12, 8, [0, 0, 18, 18]); ctx.fill();
-
-    // head shell
-    const hg = ctx.createLinearGradient(0, HY, 0, HY + HH);
-    hg.addColorStop(0, '#ffffff'); hg.addColorStop(0.55, C.head); hg.addColorStop(1, C.headShade);
-    roundedHead(ctx, HX, HY, HW, HH, 78, 10); ctx.fillStyle = hg; ctx.fill();
-    ctx.lineWidth = 1.5; ctx.strokeStyle = C.headEdge; ctx.stroke();
-    // orange trim along the bottom of the head (upper beak edge)
-    ctx.fillStyle = C.orange; rrect(ctx, HX, HY + HH - 12, HW, 12, [0, 0, 10, 10]); ctx.fill();
-    ctx.fillStyle = C.orangeDark; ctx.fillRect(HX + 8, HY + HH - 12, HW - 16, 2);
-
-    // side cheeks of the lower beak (XGO-Duck photos): orange lobes on both sides of the head with the hinge screw.
-    // They are part of the lower jaw and pivot on that screw: the top stays at the hinge, the lower part follows
-    // the jaw down, so no gap opens at the sides when the beak is wide open.
-    for (const side of [-1, 1]) {
-      const edge = side < 0 ? HX - 3 : HX + HW + 3, inner = edge - side * 24, top = HY + HH - 64, base = jawY + 26;
-      const cg = ctx.createLinearGradient(edge, 0, inner, 0);
-      cg.addColorStop(0, C.orangeDark); cg.addColorStop(0.55, C.orange); cg.addColorStop(1, C.orangeLight);
-      ctx.beginPath();
-      ctx.moveTo(edge, base);
-      ctx.lineTo(edge, top + 18);
-      ctx.bezierCurveTo(edge, top - 2, inner + side * 2, top - 2, inner, top + 20);
-      ctx.bezierCurveTo(inner - side * 3, top + 34, inner - side * 1, base - 14, inner + side * 6, base);
-      ctx.closePath();
-      ctx.fillStyle = cg; ctx.fill();
-      ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(120,40,0,0.45)'; ctx.stroke();
-      const sx = edge - side * 10, sy = top + 26;
-      ctx.fillStyle = C.orangeDark; ctx.beginPath(); ctx.arc(sx, sy, 5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#2a1408'; ctx.beginPath(); ctx.arc(sx, sy, 3, 0, Math.PI * 2); ctx.fill();
-    }
-
-    // speaker dots (right side)
-    ctx.fillStyle = C.dot;
-    for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) { ctx.beginPath(); ctx.arc(312 + c * 7, HY + 70 + r * 7, 1.6, 0, Math.PI * 2); ctx.fill(); }
-
-    // LED (left): state colour, pulses with the mic level while listening, slow pulse while thinking
-    const ledX = 106, ledY = HY + 92;
-    const pulse = state === 'listening' ? levelIn : state === 'thinking' && !reducedMotion ? 0.5 + 0.5 * Math.sin(now / 250) : 0.35;
-    const glow = ctx.createRadialGradient(ledX, ledY, 2, ledX, ledY, 18 + pulse * 10);
-    glow.addColorStop(0, col); glow.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.globalAlpha = 0.35 + pulse * 0.5; ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(ledX, ledY, 28, 0, Math.PI * 2); ctx.fill();
-    ctx.globalAlpha = 1; ctx.fillStyle = '#d9d4cc'; ctx.beginPath(); ctx.arc(ledX, ledY, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(ledX, ledY, 5.5, 0, Math.PI * 2); ctx.fill();
-
-    // slot (right of the ring)
-    ctx.fillStyle = '#e4e1de'; rrect(ctx, 234, HY + 85, 38, 18, 9); ctx.fill();
-    ctx.fillStyle = C.slot; rrect(ctx, 237, HY + 88, 32, 12, 6); ctx.fill();
-
-    // orange ring + lens (the eye)
-    const ex = 167, ey = HY + 94, RO = 44, RI = 29;
-    ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.beginPath(); ctx.arc(ex + 1.5, ey + 3, RO + 1, 0, Math.PI * 2); ctx.fill();
-    const rg = ctx.createRadialGradient(ex - 14, ey - 16, 6, ex, ey, RO);
-    rg.addColorStop(0, C.orangeLight); rg.addColorStop(0.6, C.orange); rg.addColorStop(1, C.orangeDark);
-    ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(ex, ey, RO, 0, Math.PI * 2); ctx.fill();
+    if (rot) { ctx.translate(PIVX, PIVY); ctx.rotate(rot); ctx.translate(-PIVX, -PIVY); }
+    const rgb = cur.col.map((c) => Math.round(c)), col = 'rgb(' + rgb.join(',') + ')';
+    let pulse = 0.35;
+    halo = 0;
+    if (state === 'listening') { halo = 0.55 + 0.45 * levelIn; pulse = 0.45 + 0.55 * levelIn; }
+    else if (state === 'talking') { halo = 0.35 + 0.65 * beak; pulse = 0.35 + 0.6 * beak; }
+    else if (state === 'thinking') {
+      halo = reducedMotion ? 0.6 : 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(now / 420));
+      pulse = reducedMotion ? 0.35 : 0.5 + 0.5 * Math.sin(now / 250);
+    } else if (dancing) pulse = 0.35 + 0.65 * hop;
     ctx.save();
-    ctx.beginPath(); ctx.arc(ex, ey, RI, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = C.lens; ctx.fillRect(ex - RI, ey - RI, RI * 2, RI * 2);
-    const sc = RI / 48;   // Flashduck eye is 96 px wide
-    const ix = ex + gx * sc * 1.6, iy = ey + gy * sc * 1.6;
-    const irisR = 27 * sc * 1.25;
-    const ig = ctx.createRadialGradient(ix, iy, irisR * 0.2, ix, iy, irisR);
-    ig.addColorStop(0, 'rgba(0,0,0,0)'); ig.addColorStop(0.55, col); ig.addColorStop(1, 'rgba(0,0,0,0.9)');
-    ctx.globalAlpha = 0.75; ctx.fillStyle = ig; ctx.beginPath(); ctx.arc(ix, iy, irisR, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
-    const pr = 13 * sc * 1.25 * Math.max(0.75, Math.min(1.3, cur.pupil));
-    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(ix, iy, pr, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.beginPath(); ctx.arc(ix - irisR * 0.42, iy - irisR * 0.45, 3.2, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.arc(ex + 9, ey + 11, 4, 0, Math.PI * 2); ctx.fill();
-    // lids (Flashduck ApplyLids): shell-coloured, top base + blink, bottom base + 15 % of blink
-    const up = Math.min(0.8, cur.up), lo = Math.min(0.6, cur.lo);
-    const topH = RI * 2 * (up + (1 - up) * blink), botH = RI * 2 * (lo + (1 - lo) * blink * 0.15);
-    ctx.fillStyle = C.head;
-    if (topH > 0.5) ctx.fillRect(ex - RI, ey - RI, RI * 2, topH);
-    if (botH > 0.5) ctx.fillRect(ex - RI, ey + RI - botH, RI * 2, botH);
+    ctx.translate(0, bob * SC);
+    drawBill(clamp01(beak));
+    drawEye(blink, rgb, col, pulse);
+    drawHalo(rgb);
     ctx.restore();
-    ctx.lineWidth = 2.5; ctx.strokeStyle = C.lensRim; ctx.beginPath(); ctx.arc(ex, ey, RI, 0, Math.PI * 2); ctx.stroke();
+    if (dancing) drawNotes(reducedMotion ? 0.55 : now / 1000);
     frame++;
   }
 
   function loop(now) { if (!alive) return; draw(now); raf = requestAnimationFrame(loop); }
   resize();
+  const ready = loadAtlas().then((img) => { atlas = img; if (alive && reducedMotion) draw(performance.now()); });
+  ready.catch(() => {});
   if (reducedMotion) draw(performance.now()); else raf = requestAnimationFrame(loop);
   const onVis = () => { if (reducedMotion) return; cancelAnimationFrame(raf); if (!document.hidden && alive) raf = requestAnimationFrame(loop); };
   document.addEventListener('visibilitychange', onVis);
 
   return {
-    setState, setLevel, setDance, setDanceLevel, beat,
-    debug: () => ({ state, beak, frame, level: levelIn, dance: danceOn, beats, hop, sway, lidUp: cur.up, lidLo: cur.lo, blinking: blinkAt >= 0 }),
-    destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('visibilitychange', onVis); },
+    setState, setLevel, setDance, setDanceLevel, beat, ready,
+    // test hook: hold the shutter at 0..1 (null releases it)
+    holdBlink(v) { heldBlink = v; if (reducedMotion) draw(performance.now()); },
+    debug: () => ({ state, beak, frame, level: levelIn, dance: danceOn, beats, hop, sway, lidUp: cur.up, lidLo: cur.lo, blinking: blinkAt >= 0,
+      loaded: !!atlas, blink: lastBlink, halo, tilt: cur.tilt, col: cur.col.map(Math.round), view: { ...view } }),
+    destroy() { alive = false; cancelAnimationFrame(raf); clearTimeout(hopTimer); ro.disconnect(); document.removeEventListener('visibilitychange', onVis); },
   };
 }

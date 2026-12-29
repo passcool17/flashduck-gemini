@@ -1,10 +1,10 @@
 /* Flashduck (Gemini) service worker. Bump VERSION here and in js/app.js at each release. */
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const PREFIX = 'flashduck-gemini-';
 const CACHE = PREFIX + VERSION;
 const CORE = ['./', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/strings.js', 'js/face-duck.js', 'js/gemini.js', 'js/audio.js', 'js/dance.js', 'js/rec-worklet.js',
-  'icons/icon.svg', 'icons/maskable.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
+  'face/robot-duck.webp', 'icons/icon.svg', 'icons/maskable.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
 // Empty-file guard: the install fails (the old version stays) if any core file is missing or empty.
 self.addEventListener('install', (e) => {

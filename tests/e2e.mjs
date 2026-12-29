@@ -11,7 +11,8 @@ const argBase = process.argv.find((a) => /^https?:/.test(a));
 const LIVE = !!argBase;
 let server = null, BASE = argBase ? argBase.replace(/\/?$/, '/') : null;
 if (!LIVE) { server = await serve(38631); BASE = server.base; }
-const SHOTS2 = '/workspace/qa/flashduck-gemini/v1.2.0/' + (LIVE ? 'live-' : '');
+const SHOTS2 = '/workspace/qa/flashduck-gemini/v1.3.0/' + (LIVE ? 'live-' : '');
+fs.mkdirSync('/workspace/qa/flashduck-gemini/v1.3.0', { recursive: true });
 const SHOTS = '/workspace/qa/flashduck-gemini/shots/' + (LIVE ? 'live-' : '');
 fs.mkdirSync('/workspace/qa/flashduck-gemini/shots', { recursive: true });
 const FAKE = 'TEST-ONLY-NOT-A-REAL-KEY-' + 'x'.repeat(14);
@@ -316,7 +317,7 @@ async function withGoogle(page, chat, tts) {
   if (kind === 'slow') {
     ok((await page.textContent('#alert-text')) === FR.errSlow, 'Gemini hangs -> "trop lent" after the 30 s timeout');
     ok(heads[0] === FAKE, 'pasted key with space/newline/zero-width char is cleaned before use');
-    await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.2.0/' + (LIVE ? 'live-' : '') + '412x915-error-slow.png' });
+    await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.3.0/' + (LIVE ? 'live-' : '') + '412x915-error-slow.png' });
   } else console.log('  slow test skipped: fake mic heard nothing (' + kind + ')');
   await ctx.close();
 }
@@ -329,7 +330,7 @@ async function withGoogle(page, chat, tts) {
   await page.waitForTimeout(1200);
   const eye = await page.evaluate(() => window.flashduck.face.debug());
   ok(eye.lidUp < 0.02 && eye.lidLo < 0.02, 'idle eye fully open (lids ' + eye.lidUp.toFixed(2) + '/' + eye.lidLo.toFixed(2) + ')');
-  await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.2.0/' + (LIVE ? 'live-' : '') + '412x915-no-key-eye-open.png' });
+  await page.screenshot({ path: '/workspace/qa/flashduck-gemini/v1.3.0/' + (LIVE ? 'live-' : '') + '412x915-no-key-eye-open.png' });
   await page.click('#alert-settings');
   ok(await page.evaluate(() => document.getElementById('settings').open), 'no-key alert opens settings');
   await ctx.close();
@@ -586,8 +587,8 @@ const READY_INIT = (opts) => {
     md.getUserMedia = async (c) => { const s = await orig(c); window.__tracks.push(...s.getTracks()); return s; };
   });
 };
-const SHOTS3 = '/workspace/qa/flashduck-gemini/v1.2.0/' + (LIVE ? 'live-' : '');
-fs.mkdirSync('/workspace/qa/flashduck-gemini/v1.2.0', { recursive: true });
+const SHOTS3 = '/workspace/qa/flashduck-gemini/v1.3.0/' + (LIVE ? 'live-' : '');
+fs.mkdirSync('/workspace/qa/flashduck-gemini/v1.3.0', { recursive: true });
 const R = (page) => page.evaluate(() => ({ ...['wake', 'fs', 'fsSupported', 'on', 'resumeShown'].reduce((o, k) => ((o[k] = window.flashduck.ready[k]), o), {}), req: window.__wl.req, rel: window.__wl.rel }));
 const liveTracks = (page) => page.evaluate(() => window.__tracks.filter((t) => t.readyState === 'live').length);
 async function openSheet(page) { await page.click('#btn-settings'); await page.waitForTimeout(450); }

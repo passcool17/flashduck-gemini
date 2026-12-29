@@ -5,8 +5,19 @@ Talk to Gemini by voice, on a tablet, with an animated robot-duck face. Made for
 - **Link:** https://passcool17.github.io/flashduck-gemini/
 - **Test mode (no key, no Gemini):** https://passcool17.github.io/flashduck-gemini/?mock=1
 - **English UI:** add `?lang=en` (French is the default).
-- **Version:** 1.2.0 (Dec 15, 2026)
-- **Status:** v1 published. Tested with fake Gemini answers only; a real conversation with a real key is **not tested yet**.
+- **Version:** 1.3.0 (Dec 29, 2026)
+- **Frozen 1.2.0 (old face):** https://passcool17.github.io/flashduck-gemini-v120/
+- **Status:** 1.3.0 published with the new robot face. Tested with fake Gemini answers only; a real conversation with a real key is **not tested yet**.
+
+## What's new in 1.3.0
+- **New robot face**, the same look as the Flashduck mini TV v0.3.1 ("plus robot"): glossy white shell with panel seams and screws, orange-ringed camera eye, hinged orange bill, small white feather tuft.
+- **Idle:** the eye blinks with a mechanical shutter (dark shaded blade, orange seam line when closed).
+- **Listening:** violet iris and a violet halo around the camera ring that follows the mic level.
+- **Thinking:** cyan iris and halo, focused tilted shutter, slight head tilt.
+- **Talking:** orange iris and halo; the lower bill swings open on its hinge with the voice.
+- **Dance:** same hop, sway and bill tap, plus bouncing musical notes (still notes and no lean with reduced motion).
+- The face now uses the free height of the screen. New app icons and share card (`og-card.png`) show the new face.
+- Every other behaviour is unchanged (full screen, « Toujours prêt », Gemini, settings, French default with `?lang=en`).
 
 ## What's new in 1.2.0
 - **Full screen button** (header, next to Settings): Fullscreen API, only from a tap; tap again, Esc or Android back to leave. Hidden when the browser has no Fullscreen API (iPhone Safari pages).
@@ -77,7 +88,7 @@ Never send the key in a chat or an email. **Supprimer la clé** removes it from 
 
 ## Face renderer (pluggable)
 `js/face-duck.js` exports `createFace(canvas, { reducedMotion })` → `{ setState(state), setLevel(0..1), destroy() }`. Replace this one file to change the character.
-Look: XGO-Duck photos (MakerWorld model 3357821): white rounded head, orange ring with a dark camera lens, small LED on the left, slot on the right, orange lower beak. Eye behaviour (state colours, pupil size, gaze, lids, blink timings) copied from the Flashduck eye firmware (github.com/passcool17/Flashduck, `flashduck_display.cc`): idle amber #FFB000, listening violet #9B7BFF, thinking cyan #2FD0FF (its "scanning" style), talking orange #FF5A2A.
+Look (1.3.0): robot duck from the Flashduck mini TV v0.3.1 style reference (`style-v0.3-plus-robot.jpg`). Sprite layers (shell, shell without bill, open bill, iris mask) are copied into `face/robot-duck.webp`; the bill hinge, shutter, iris tint, halo and notes are copied from the mini TV renderer. Earlier versions drew the XGO-Duck front view (MakerWorld model 3357821). Eye behaviour (state colours, pupil size, gaze, lids, blink timings) still follows the Flashduck eye firmware (github.com/passcool17/Flashduck, `flashduck_display.cc`): idle amber #FFB000, listening violet #9B7BFF, thinking cyan #2FD0FF, talking orange #FF5A2A.
 
 ## Event hook for phase 2
 ```js
@@ -94,14 +105,16 @@ window.addEventListener('stateChanged', (e) => {
 
 ## Files
 - `index.html`, `styles.css`, `manifest.webmanifest`, `sw.js` (cache `flashduck-gemini-<version>`, install fails if a core file is empty, one reload when a new version takes over)
-- `js/app.js` (state machine, UI), `js/gemini.js` (requests, safety, mock transport), `js/audio.js` + `js/rec-worklet.js` (mic, player), `js/face-duck.js` (face), `js/strings.js` (EN + FR)
+- `js/app.js` (state machine, UI), `js/gemini.js` (requests, safety, mock transport), `js/audio.js` + `js/rec-worklet.js` (mic, player), `js/face-duck.js` (face, sprites in `face/robot-duck.webp`), `js/strings.js` (EN + FR)
 - `BACKGROUND.md` (can a PWA listen in the background? options, costs)
-- `tests/e2e.mjs` (Playwright: 800x1280, 1280x800, 412x915), `tests/server.mjs`, `tools/icons.mjs`
+- `tests/e2e.mjs` (Playwright: 800x1280, 1280x800, 412x915), `tests/face-states.mjs` (each face state renders), `tests/server.mjs`, `tools/icons.mjs`
 
 ## Tests
-`npm install` then `node tests/e2e.mjs` (local) or `node tests/e2e.mjs https://passcool17.github.io/flashduck-gemini/` (live). No real key is used: `?mock=1` or routed fake Google answers.
+`npm install` then `node tests/face-states.mjs` and `node tests/e2e.mjs` (local) or `node tests/e2e.mjs https://passcool17.github.io/flashduck-gemini/` (live). No real key is used: `?mock=1` or routed fake Google answers.
 
 ## Next steps
+- Testeur QA check of 1.3.0, then a look on the real S20 FE and Camille's tablet (smoothness, sharpness).
+- A sharper source picture of the robot duck would help on big tablets (the reference duck is about 200 px wide).
 - Pascal: create the free key and try a real conversation on Camille's tablet (latency, voice quality, Quebec French).
 - Kitchen timers by voice (the main Google Home use), if Pascal wants.
 - Phase 2: relay + copied mini-TV firmware for the duck face.
